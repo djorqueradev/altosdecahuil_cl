@@ -35,9 +35,9 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
     const minDate = addDays(todayInChile(), -1)
     let events = parseICS(text).filter((e) => e.end >= minDate)
 
-    // Hospitable puede devolvernos nuestras propias reservas/bloqueos (los importa desde nuestra web):
-    // se descartan los que coinciden exactamente con algo que ya tenemos.
-    if (feed.channel === 'hospitable' && events.length) {
+    // Los canales nos devuelven nuestras propias reservas/bloqueos (los importan desde nuestra web):
+    // se descartan los que coinciden exactamente con algo que ya tenemos, para no reenviarlos al otro canal.
+    if (events.length) {
       const [{ data: own }, { data: blocks }] = await Promise.all([
         db.from('bookings').select('check_in, check_out').eq('cabin_id', feed.cabin_id).in('status', ['confirmed', 'pending']).gte('check_out', minDate),
         db.from('blocks').select('start_date, end_date').eq('cabin_id', feed.cabin_id).gte('end_date', minDate),
