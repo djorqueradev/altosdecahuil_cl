@@ -27,7 +27,7 @@ export async function GET(req: Request, ctx: RouteContext<'/api/ical/[slug]'>) {
       .in('status', ['confirmed', 'pending'])
       .gte('check_out', from),
     db.from('blocks').select('id, start_date, end_date, reason').eq('cabin_id', cabin.id).gte('end_date', from),
-    db.from('external_busy').select('id, channel, start_date, end_date').eq('cabin_id', cabin.id).gte('end_date', from),
+    db.from('external_busy').select('id, channel, start_date, end_date, is_reservation').eq('cabin_id', cabin.id).gte('end_date', from),
   ])
 
   // Hospitable solo importa reservas (ignora eventos tipo "No disponible"/bloqueo),
@@ -41,7 +41,7 @@ export async function GET(req: Request, ctx: RouteContext<'/api/ical/[slug]'>) {
       .map((b) => ({ uid: `booking-${b.id}@altosdecahuil`, start: b.check_in, end: b.check_out, summary: forHospitable ? 'Reserva Altos de Cahuil - Web' : 'Reservado' })),
     ...(blocks.data ?? []).map((k) => ({ uid: `block-${k.id}@altosdecahuil`, start: k.start_date, end: k.end_date, summary: blockSummary(k.reason) })),
     ...(external.data ?? [])
-      .filter((e) => e.channel !== exclude)
+      .filter((e) => e.channel !== exclude && e.is_reservation) // solo reservas, nunca cierres manuales
       .map((e) => ({ uid: `ext-${e.id}-${e.start_date}@altosdecahuil`, start: e.start_date, end: e.end_date, summary: 'No disponible' })),
   ]
 

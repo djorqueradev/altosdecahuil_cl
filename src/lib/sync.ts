@@ -8,6 +8,17 @@ type Feed = { id: string; cabin_id: string; channel: 'booking' | 'airbnb' | 'hos
 
 export type SyncResult = { feedId: string; channel: string; ok: boolean; events: number; error?: string }
 
+/**
+ * ¿Es una reserva o solo un cierre manual? Airbnb lo indica ("Reserved" vs "Not available");
+ * Booking siempre manda "CLOSED - Not available", así que un cierre de más de 30 noches se toma como cierre.
+ * Solo las reservas bloquean la web y se reenvían a los otros canales.
+ */
+function isReservationEvent(channel: Feed['channel'], summary: string, start: string, end: string) {
+  if (channel === 'airbnb') return /reserv/i.test(summary)
+  if (channel === 'booking') return (Date.parse(end) - Date.parse(start)) / 86_400_000 <= 30
+  return true
+}
+
 async function syncFeed(feed: Feed): Promise<SyncResult> {
   const db = supabaseAdmin()
   const startedAt = new Date().toISOString()
@@ -45,6 +56,7 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
           start_date: e.start,
           end_date: e.end,
           summary: e.summary.slice(0, 200),
+          is_reservation: isReservationEvent(feed.channel, e.summary, e.start, e.end),
           last_seen_at: startedAt,
         })),
         { onConflict: 'feed_id,uid' },
