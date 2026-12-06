@@ -4,8 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { requireAdmin } from '@/lib/admin-auth'
-import { getQuote } from '@/lib/data'
-import { addDays, diffDays, isISODate } from '@/lib/dates'
+import { getBusyRanges, getQuote } from '@/lib/data'
+import { addDays, diffDays, formatDateShort, isISODate } from '@/lib/dates'
 import { isEmail, resendConfirmation, sendBookingCancelled, sendBookingConfirmed, sendEmail } from '@/lib/email'
 import { renderTemplate, TEMPLATES, type TemplateId } from '@/lib/emails/templates'
 import { env } from '@/lib/env'
@@ -171,6 +171,50 @@ export async function cancelBookingAction(id: string, notify = true): Promise<Ac
   if (error) return fail(error.message)
   const sent = notify ? await sendBookingCancelled(id).catch(() => null) : null
   return done(`Reserva cancelada: las fechas quedaron libres.${sent?.ok ? ' Le avisamos al huésped por correo.' : ''}`)
+}
+
+/** Cambia las fechas de una reserva (p. ej. tras una solicitud del huésped). El precio se recalcula; la diferencia queda como saldo. */
+export async function changeBookingDatesAction(id: string, checkIn: string, checkOut: string, notify: boolean): Promise<ActionResult> {
+  await requireAdmin()
+  if (!isISODate(checkIn) || !isISODate(checkOut) || checkOut <= checkIn) return fail('Revisa las fechas.')
+  const db = supabaseAdmin()
+  const { data } = await db.from('bookings').select('*').eq('id', id).maybeSingle()
+  const b = data as Booking | null
+  if (!b || (b.status !== 'confirmed' && b.status !== 'pending')) return fail('La reserva no está activa.')
+  const busy = (await getBusyRanges(b.cabin_id, checkIn, checkOut)).filter((r) => !(r.start === b.check_in && r.end === b.check_out))
+  if (busy.length) return fail('Esas fechas están ocupadas en la web, Airbnb o Booking.')
+  const q = await getQuote(b.cabin_id, checkIn, checkOut).catch(() => null)
+  const nights = diffDays(checkIn, checkOut)
+  const total = q && !q.has_unpriced ? q.total : b.total
+  const subtotal = q && !q.has_unpriced ? q.subtotal : b.subtotal
+  const note = `${new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' })} · Fechas cambiadas de ${b.check_in} → ${b.check_out} a ${checkIn} → ${checkOut}.`
+  const { error } = await db
+    .from('bookings')
+    .update({
+      check_in: checkIn,
+      check_out: checkOut,
+      nights,
+      subtotal,
+      cleaning_fee: q && !q.has_unpriced ? q.cleaning_fee : b.cleaning_fee,
+      total,
+      price_per_night: nights ? Math.round(subtotal / nights) : b.price_per_night,
+      reminder_sent_at: null,
+      early_reminder_sent_at: null,
+      thanks_sent_at: null,
+      admin_alert: null,
+      internal_notes: b.internal_notes ? `${b.internal_notes}\n${note}` : note,
+    })
+    .eq('id', id)
+  if (error) return fail(error.message.includes('overlap') || error.code === '23P01' ? 'Esas fechas se cruzan con otra reserva.' : error.message)
+  let msg = `Fechas cambiadas: ${formatDateShort(checkIn)} – ${formatDateShort(checkOut)}.`
+  const diff = total - b.amount_paid
+  if (b.amount_paid > 0 && diff > 0) msg += ` Queda un saldo de $${diff.toLocaleString('es-CL')}.`
+  if (b.amount_paid > 0 && diff < 0) msg += ` Pagó $${(-diff).toLocaleString('es-CL')} de más: devuélveselo o déjalo como abono.`
+  if (notify) {
+    const r = await resendConfirmation(id).catch(() => null)
+    if (r?.ok) msg += ' Le enviamos la confirmación con las nuevas fechas.'
+  }
+  return done(msg)
 }
 
 export async function resendConfirmationAction(id: string): Promise<ActionResult> {

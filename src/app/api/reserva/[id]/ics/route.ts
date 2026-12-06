@@ -1,4 +1,5 @@
 import { buildICS } from '@/lib/ical'
+import { env } from '@/lib/env'
 import { site } from '@/lib/site'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
@@ -8,7 +9,7 @@ export async function GET(_req: Request, ctx: RouteContext<'/api/reserva/[id]/ic
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response('No encontrado', { status: 404 })
   const { data } = await supabaseAdmin()
     .from('bookings')
-    .select('code, check_in, check_out, status, cabins(name)')
+    .select('id, code, check_in, check_out, status, cabins(name)')
     .eq('id', id)
     .maybeSingle()
   if (!data || data.status !== 'confirmed') return new Response('No encontrado', { status: 404 })
@@ -18,7 +19,16 @@ export async function GET(_req: Request, ctx: RouteContext<'/api/reserva/[id]/ic
       uid: `${data.code}@altosdecahuil`,
       start: data.check_in,
       end: data.check_out,
-      summary: `${site.name} · ${cabin} (${site.address}, ${site.locality})`,
+      summary: `${site.name} · ${cabin}`,
+      location: `${site.address}, ${site.locality}`,
+      url: `${env.siteUrl()}/reserva/${data.id}/gestionar`,
+      description: [
+        `Reserva ${data.code} en ${cabin}.`,
+        '',
+        `Ver mi reserva: ${env.siteUrl()}/reserva/${data.id}`,
+        `Cambiar fechas o cancelar: ${env.siteUrl()}/reserva/${data.id}/gestionar`,
+        `Cómo llegar: ${site.mapsHref}`,
+      ].join('\n'),
     },
   ])
   return new Response(ics, {

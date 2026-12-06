@@ -189,6 +189,7 @@ export function guestConfirmed(ctx: EmailContext): Email {
     ) +
     (due > 0 && b.source === 'manual' ? notice(`Tienes un saldo pendiente de <strong>${formatCLP(due)}</strong>. Lo coordinamos contigo antes de tu llegada.`) : '') +
     policies(s) +
+    buttons(button(`${bookingUrl}/gestionar`, 'Cambiar fechas o cancelar', 'secondary')) +
     divider() +
     p('¿Alguna pregunta o necesitas algo especial? Respóndenos este correo o escríbenos por WhatsApp.', { mb: 10 }) +
     buttons(button(helloWa, 'Escribir por WhatsApp', 'dark'))
@@ -209,6 +210,7 @@ export function guestConfirmed(ctx: EmailContext): Email {
       '',
       `Ver tu reserva: ${bookingUrl}`,
       `Agregar al calendario: ${icsUrl}`,
+      `Cambiar fechas o cancelar: ${bookingUrl}/gestionar`,
       '',
       `Cómo llegar: ${site.address}, ${site.locality}. ${site.directionsHint}`,
       `Google Maps: ${site.mapsHref}`,
@@ -255,7 +257,7 @@ export function guestReminder(ctx: EmailContext, today: string): Email {
       { title: 'Mascotas', text: s.pets_policy },
       { title: 'Normas de la casa', text: s.house_rules },
     ]) +
-    buttons(button(`${siteUrl}/reserva/${b.id}`, 'Ver mi reserva', 'secondary'))
+    buttons(button(`${siteUrl}/reserva/${b.id}`, 'Ver mi reserva', 'secondary'), button(`${siteUrl}/reserva/${b.id}/gestionar`, 'Cambiar fechas o cancelar', 'secondary'))
 
   return {
     subject,
@@ -275,6 +277,8 @@ export function guestReminder(ctx: EmailContext, today: string): Email {
       '',
       s.pets_policy && `Mascotas: ${s.pets_policy}`,
       s.house_rules && `Normas de la casa: ${s.house_rules}`,
+      '',
+      `Cambiar fechas o cancelar: ${siteUrl}/reserva/${b.id}/gestionar`,
       '',
       textFooter(ctx),
     ),
@@ -364,7 +368,9 @@ export function guestAbandoned(ctx: EmailContext): Email {
   }
 }
 
-export function guestCancelled(ctx: EmailContext): Email {
+export type CancelRefund = { refund: number; charged: number; automatic: boolean }
+
+export function guestCancelled(ctx: EmailContext, r?: CancelRefund): Email {
   const { booking: b, cabin, settings: s, siteUrl } = ctx
   const subject = `Reserva ${b.code} cancelada`
   const preheader = `Tu reserva en ${cabin.name} para el ${formatDateShort(b.check_in)} fue cancelada.`
@@ -382,7 +388,13 @@ export function guestCancelled(ctx: EmailContext): Email {
       ],
       { title: 'Reserva' },
     ) +
-    (b.amount_paid > 0
+    (r
+      ? notice(
+          r.refund > 0
+            ? `Te devolvemos <strong>${formatCLP(r.refund)}</strong>${r.charged > 0 ? ` (se cobraron ${formatCLP(r.charged)} según la política de cancelación)` : ''}. ${r.automatic ? 'El reembolso ya está en proceso en Mercado Pago: según tu banco, puede tardar hasta 10 días hábiles en verse en tu tarjeta.' : 'Te contactaremos para coordinar la devolución.'}`
+            : 'Según la política de cancelación, esta vez no corresponde reembolso.',
+        )
+      : b.amount_paid > 0
       ? notice(
           `Habías pagado <strong>${formatCLP(b.amount_paid)}</strong>. Si corresponde un reembolso según nuestra política de cancelación, te contactaremos para coordinarlo.${s.cancellation_policy ? `<br><br><span style="color:${C.sub}">${esc(s.cancellation_policy)}</span>` : ''}`,
         )
@@ -398,7 +410,11 @@ export function guestCancelled(ctx: EmailContext): Email {
       `Hola ${b.guest_first_name}:`,
       '',
       `Tu reserva ${b.code} en ${cabin.name} (${longDate(b.check_in)} – ${longDate(b.check_out)}) fue cancelada.`,
-      b.amount_paid > 0 && `Habías pagado ${formatCLP(b.amount_paid)}. Si corresponde un reembolso, te contactaremos para coordinarlo.`,
+      r
+        ? r.refund > 0
+          ? `Te devolvemos ${formatCLP(r.refund)}${r.automatic ? ' por Mercado Pago (puede tardar hasta 10 días hábiles en verse en tu tarjeta).' : '. Te contactaremos para coordinarlo.'}`
+          : 'Según la política de cancelación, esta vez no corresponde reembolso.'
+        : b.amount_paid > 0 && `Habías pagado ${formatCLP(b.amount_paid)}. Si corresponde un reembolso, te contactaremos para coordinarlo.`,
       '',
       `¿Fue un error? WhatsApp: ${helpWa}`,
       '',

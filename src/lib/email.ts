@@ -13,6 +13,7 @@ import {
   ownerAbandoned,
   ownerAlert,
   ownerNew,
+  type CancelRefund,
   type Email,
   type EmailCabin,
 } from '@/lib/emails/templates'
@@ -109,11 +110,11 @@ export async function resendConfirmation(bookingId: string): Promise<SendResult>
   return sendEmail(b.guest_email, guestConfirmed(ctxFor(b, await getSettings())), { tag: 'confirmada' })
 }
 
-export async function sendBookingCancelled(bookingId: string): Promise<SendResult | null> {
+export async function sendBookingCancelled(bookingId: string, refund?: CancelRefund): Promise<SendResult | null> {
   const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', bookingId).maybeSingle()
   const b = data as BookingWithCabin | null
   if (!b || !wantsGuestEmails(b)) return null
-  return sendEmail(b.guest_email, guestCancelled(ctxFor(b, await getSettings())), { idempotencyKey: `cancelled/${b.id}`, tag: 'cancelada' })
+  return sendEmail(b.guest_email, guestCancelled(ctxFor(b, await getSettings()), refund), { idempotencyKey: `cancelled/${b.id}`, tag: 'cancelada' })
 }
 
 /** Reservas web cuyo plazo de pago venció: correo para reintentar + aviso a ustedes. */

@@ -84,6 +84,19 @@ export async function createOrder(booking: Booking, cabinName: string, holdMinut
   })
 }
 
+/**
+ * Devuelve plata de una order pagada. Sin `amount` es reembolso total.
+ * https://www.mercadopago.cl/developers/es/reference/online-payments/checkout-pro/refund-order/post
+ */
+export function refundOrder(orderId: string, opts: { paymentId: string; amount?: number; key: string }) {
+  const body = opts.amount == null ? {} : { transactions: [{ id: opts.paymentId, amount: String(Math.round(opts.amount)) }] }
+  return mp<MPOrder>(`/v1/orders/${encodeURIComponent(orderId)}/refund`, {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': opts.key.slice(0, 64) },
+    body: JSON.stringify(body),
+  })
+}
+
 export function getOrder(id: string) {
   return mp<MPOrder>(`/v1/orders/${encodeURIComponent(id)}`)
 }

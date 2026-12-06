@@ -1,6 +1,6 @@
 // Lectura y escritura mínima de iCalendar (RFC 5545), suficiente para Booking.com y Airbnb.
 
-export type ICalEvent = { uid: string; start: string; end: string; summary: string }
+export type ICalEvent = { uid: string; start: string; end: string; summary: string; description?: string; url?: string; location?: string }
 
 function unfold(text: string): string[] {
   return text.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').split(/\r?\n/)
@@ -67,6 +67,7 @@ function fold(line: string): string {
 }
 
 const icsDate = (d: string) => d.replace(/-/g, '')
+const icsText = (v: string) => v.replace(/([,;\\])/g, '\\$1').replace(/\r?\n/g, '\\n')
 
 export function buildICS(name: string, events: ICalEvent[]): string {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
@@ -84,6 +85,9 @@ export function buildICS(name: string, events: ICalEvent[]): string {
       `DTSTART;VALUE=DATE:${icsDate(e.start)}`,
       `DTEND;VALUE=DATE:${icsDate(e.end)}`,
       `SUMMARY:${e.summary.replace(/([,;\\])/g, '\\$1')}`,
+      ...(e.location ? [`LOCATION:${icsText(e.location)}`] : []),
+      ...(e.description ? [`DESCRIPTION:${icsText(e.description)}`] : []),
+      ...(e.url ? [`URL;VALUE=URI:${e.url}`] : []),
       'END:VEVENT',
     ]),
     'END:VCALENDAR',

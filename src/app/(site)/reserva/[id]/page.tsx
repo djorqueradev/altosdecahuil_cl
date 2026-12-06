@@ -118,6 +118,9 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
             </>
           ) : null}
         </div>
+        {confirmed && (
+          <Link href={`/reserva/${booking.id}/gestionar`} className="fx-link text-sm text-sub">Cambiar fechas o cancelar</Link>
+        )}
         <Link href="/" className="fx-link text-sm text-amber">Volver al inicio</Link>
       </div>
     </main>

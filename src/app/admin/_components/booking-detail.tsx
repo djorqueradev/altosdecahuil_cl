@@ -1,10 +1,11 @@
 'use client'
 
 import { useState } from 'react'
+import { DatePicker } from '@/components/date-picker'
 import { IconCalendar, IconChat, IconMail } from '@/components/icons'
-import { formatDate } from '@/lib/dates'
+import { addDays, formatDate } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { cancelBookingAction, clearAlertAction, resendConfirmationAction, setPaymentAction, updateBookingAction } from '../actions'
+import { cancelBookingAction, changeBookingDatesAction, clearAlertAction, resendConfirmationAction, setPaymentAction, updateBookingAction } from '../actions'
 import { useAdmin } from './admin-provider'
 import { Drawer } from './drawer'
 import { Segmented } from './new-booking-form'
@@ -36,6 +37,10 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
     total: String(b.total),
   })
   const [busy, setBusy] = useState(false)
+  const [moving, setMoving] = useState(false)
+  const [newIn, setNewIn] = useState(b.check_in)
+  const [newOut, setNewOut] = useState(b.check_out)
+  const [notifyMove, setNotifyMove] = useState(true)
 
   const st = STATUS[b.status]
   const pay = paymentState(b)
@@ -200,7 +205,43 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
                   </button>
                   <button type="button" onClick={() => setEditing(false)} className={cls.ghostSm}>Cancelar</button>
                 </div>
-                <p className="text-xs text-muted">Para cambiar fechas o cabaña: cancela esta reserva y crea una nueva.</p>
+                <p className="text-xs text-muted">Para cambiar de cabaña: cancela esta reserva y crea una nueva.</p>
+              </div>
+            )}
+          </section>
+        )}
+
+        {active && (
+          <section className="flex flex-col gap-3">
+            {!moving ? (
+              <button type="button" onClick={() => setMoving(true)} className={`${cls.ghostSm} self-start`}>Cambiar fechas</button>
+            ) : (
+              <div className="flex flex-col gap-3 rounded-xl border border-cream/10 p-3.5">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className={cls.label}><span aria-hidden="true">Llegada</span><DatePicker aria-label="Nueva llegada" value={newIn} onChange={(v) => { setNewIn(v); if (newOut <= v) setNewOut(addDays(v, 1)) }} className={`${cls.input} flex items-center`} /></div>
+                  <div className={cls.label}><span aria-hidden="true">Salida</span><DatePicker aria-label="Nueva salida" value={newOut} min={addDays(newIn, 1)} openTo={newIn} onChange={setNewOut} className={`${cls.input} flex items-center`} /></div>
+                </div>
+                {validEmail && (
+                  <label className="flex items-center gap-2 text-sm text-sub">
+                    <input type="checkbox" checked={notifyMove} onChange={(e) => setNotifyMove(e.target.checked)} className="h-4 w-4 accent-amber" />
+                    Enviarle la confirmación con las nuevas fechas
+                  </label>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy || (newIn === b.check_in && newOut === b.check_out)}
+                    onClick={async () => {
+                      const r = await act(() => changeBookingDatesAction(b.id, newIn, newOut, validEmail && notifyMove))
+                      if (r.ok) setMoving(false)
+                    }}
+                    className={cls.btnSm}
+                  >
+                    Guardar fechas
+                  </button>
+                  <button type="button" onClick={() => setMoving(false)} className={cls.ghostSm}>Cancelar</button>
+                </div>
+                <p className="text-xs text-muted">Revisamos que estén libres en la web, Airbnb y Booking. El precio se recalcula; la diferencia queda como saldo.</p>
               </div>
             )}
           </section>
