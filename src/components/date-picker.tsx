@@ -114,7 +114,7 @@ export function DatePicker({ value, onChange, min, name, placeholder = 'dd/mm/aa
           id={popId}
           role="dialog"
           aria-label="Elegir fecha"
-          className="fx-up fixed z-[60] rounded-2xl border border-cream/15 bg-surface p-4 font-sans text-cream shadow-[0_24px_60px_rgba(0,0,0,.55)]"
+          className="fx-up fixed z-[90] rounded-2xl border border-cream/15 bg-surface p-4 font-sans text-cream shadow-[0_24px_60px_rgba(0,0,0,.55)]"
           style={{ ...pos, animationDuration: '.35s' }}
         >
           <div className="mb-3 flex items-center justify-between">

@@ -182,7 +182,8 @@ export function BookingWidget({ cabin, today, busy, rates = [], initialCheckIn, 
                         type="button"
                         disabled={s.disabled}
                         onClick={() => pick(d)}
-                        onMouseEnter={() => setHover(d)}
+                        // Solo con mouse: en iPhone, cambiar la vista al "pasar por encima" hace que Safari se coma el primer toque.
+                        onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(d)}
                         aria-pressed={s.isStart || s.isEnd}
                         aria-label={`${formatDate(d)}${s.disabled && !s.past ? ', no disponible' : ''}`}
                         className={`fx-day rounded-full py-2.5 text-sm font-semibold disabled:cursor-not-allowed ${cls}`}
