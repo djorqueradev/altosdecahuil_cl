@@ -153,6 +153,11 @@ function chileHour() {
  * Se llama desde la tarea programada; solo envía entre 9:00 y 21:00 (hora de Chile)
  * y marca cada reserva para no repetir el correo.
  */
+/** Fecha (YYYY-MM-DD) en Chile de un timestamp. */
+function chileDate(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date(iso))
+}
+
 export async function runScheduledEmails() {
   const hour = chileHour()
   if (hour < 9 || hour >= 21) return { skipped: 'fuera de horario', reminders: 0, thanks: 0 }
@@ -162,6 +167,30 @@ export async function runScheduledEmails() {
   const today = todayInChile()
   let reminders = 0
   let thanks = 0
+
+  // Recordatorio temprano (p. ej. una semana antes). No se manda si reservaron dentro de esa ventana:
+  // a esas reservas les basta la confirmación y el recordatorio de último momento.
+  if (s.email_early_reminders && s.early_reminder_days > s.reminder_days) {
+    const { data } = await db
+      .from('bookings')
+      .select('*, cabins(name, slug)')
+      .eq('status', 'confirmed')
+      .eq('send_emails', true)
+      .is('early_reminder_sent_at', null)
+      .gt('check_in', addDays(today, s.reminder_days))
+      .lte('check_in', addDays(today, s.early_reminder_days))
+      .limit(50)
+    for (const b of (data ?? []) as BookingWithCabin[]) {
+      if (!isEmail(b.guest_email)) continue
+      const bookedOn = chileDate(b.created_at)
+      if (bookedOn > addDays(b.check_in, -s.early_reminder_days)) continue
+      const { data: claimed } = await db.from('bookings').update({ early_reminder_sent_at: new Date().toISOString() }).eq('id', b.id).is('early_reminder_sent_at', null).select('id')
+      if (!claimed?.length) continue
+      const r = await sendEmail(b.guest_email, guestReminder(ctxFor(b, s), today), { tag: 'recordatorio-temprano' })
+      if (r.ok) reminders++
+      else await db.from('bookings').update({ early_reminder_sent_at: null }).eq('id', b.id)
+    }
+  }
 
   if (s.email_reminders) {
     const dayAgo = new Date(Date.now() - 86_400_000).toISOString()

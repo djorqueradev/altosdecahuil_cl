@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { todayInChile } from '@/lib/dates'
 import { ownerRecipients } from '@/lib/email'
 import { sampleBooking } from '@/lib/emails/sample'
 import { TEMPLATES, renderTemplate, type TemplateId } from '@/lib/emails/templates'
@@ -19,13 +18,14 @@ export default async function EmailsPage(props: PageProps<'/admin/configuracion/
   const movil = sp.ancho === 'movil'
   const [s, sample] = await Promise.all([getSettings(), sampleBooking()])
   const current = TEMPLATES.find((t) => t.id === ver)!
-  const email = renderTemplate(ver, { siteUrl: env.siteUrl(), settings: s, booking: sample.booking, cabin: sample.cabin }, todayInChile())
+  const email = renderTemplate(ver, { siteUrl: env.siteUrl(), settings: s, booking: sample.booking, cabin: sample.cabin })
   const hasKey = !!env.resendApiKey()
   const owners = ownerRecipients(s)
   const href = (id: string, ancho = movil) => `/admin/configuracion/correos?${new URLSearchParams({ ver: id, ...(ancho ? { ancho: 'movil' } : {}) })}`
 
   const enabled: Record<TemplateId, boolean> = {
     'guest-confirmed': true,
+    'guest-reminder-early': s.email_early_reminders,
     'guest-reminder': s.email_reminders,
     'guest-thanks': s.email_thanks,
     'guest-abandoned': s.email_abandoned,
@@ -80,13 +80,28 @@ export default async function EmailsPage(props: PageProps<'/admin/configuracion/
           <form action={saveEmailSettingsAction} className="flex flex-col gap-4 text-sm">
             <p className="text-muted">La confirmación, la cancelación y los avisos para ustedes se envían siempre.</p>
             <label className="flex items-start gap-3">
+              <input type="checkbox" name="email_early_reminders" defaultChecked={s.email_early_reminders} className="mt-0.5 h-5 w-5 shrink-0 accent-amber" />
+              <span>
+                <span className="font-medium text-cream">Recordatorio anticipado</span>
+                <span className="mt-1 flex items-center gap-2 text-muted">
+                  Enviar
+                  <select name="early_reminder_days" defaultValue={String(s.early_reminder_days)} className="fx-field h-8 rounded-lg border border-cream/15 bg-ink px-2 text-cream">
+                    {[5, 7, 10, 14].map((d) => (
+                      <option key={d} value={d}>{d === 7 ? '1 semana' : d === 14 ? '2 semanas' : `${d} días`}</option>
+                    ))}
+                  </select>
+                  antes del check-in
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-3">
               <input type="checkbox" name="email_reminders" defaultChecked={s.email_reminders} className="mt-0.5 h-5 w-5 shrink-0 accent-amber" />
               <span>
                 <span className="font-medium text-cream">Recordatorio de llegada</span>
                 <span className="mt-1 flex items-center gap-2 text-muted">
                   Enviar
                   <select name="reminder_days" defaultValue={String(s.reminder_days)} className="fx-field h-8 rounded-lg border border-cream/15 bg-ink px-2 text-cream">
-                    {[1, 2, 3, 4, 5, 7].map((d) => (
+                    {[1, 2, 3, 4].map((d) => (
                       <option key={d} value={d}>{d === 1 ? '1 día' : `${d} días`}</option>
                     ))}
                   </select>

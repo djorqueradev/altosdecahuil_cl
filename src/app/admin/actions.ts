@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { requireAdmin } from '@/lib/admin-auth'
 import { getQuote } from '@/lib/data'
-import { addDays, diffDays, isISODate, todayInChile } from '@/lib/dates'
+import { addDays, diffDays, isISODate } from '@/lib/dates'
 import { isEmail, resendConfirmation, sendBookingCancelled, sendBookingConfirmed, sendEmail } from '@/lib/email'
 import { renderTemplate, TEMPLATES, type TemplateId } from '@/lib/emails/templates'
 import { env } from '@/lib/env'
@@ -373,13 +373,16 @@ export async function saveEmailSettingsAction(fd: FormData) {
     .filter(Boolean)
   const bad = notify.find((x) => !isEmail(x))
   if (bad) back('/admin/configuracion/correos', { error: `"${bad}" no parece un correo válido.` })
-  const days = Math.min(7, Math.max(1, int(fd, 'reminder_days') || 2))
+  const days = Math.min(7, Math.max(1, int(fd, 'reminder_days') || 3))
+  const earlyDays = Math.min(30, Math.max(4, int(fd, 'early_reminder_days') || 7))
   const { error } = await supabaseAdmin()
     .from('settings')
     .update({
       notify_emails: notify.join(', '),
       email_reminders: fd.get('email_reminders') === 'on',
       reminder_days: days,
+      email_early_reminders: fd.get('email_early_reminders') === 'on',
+      early_reminder_days: earlyDays,
       email_thanks: fd.get('email_thanks') === 'on',
       email_abandoned: fd.get('email_abandoned') === 'on',
       updated_at: new Date().toISOString(),
@@ -397,8 +400,7 @@ export async function sendTestEmailAction(fd: FormData) {
   const to = user.email ?? ''
   const settings = await getSettings()
   const { booking, cabin } = await sampleBooking()
-  const today = todayInChile()
-  const email = renderTemplate(id, { siteUrl: env.siteUrl(), settings, booking, cabin }, today)
+  const email = renderTemplate(id, { siteUrl: env.siteUrl(), settings, booking, cabin })
   const r = await sendEmail(to, { ...email, subject: `[Prueba] ${email.subject}` }, { tag: 'prueba' })
   if (!r.ok) back(`/admin/configuracion/correos?ver=${id}`, { error: `No se pudo enviar: ${r.error}` })
   back(`/admin/configuracion/correos?ver=${id}`, { ok: `Prueba enviada a ${to}. Revisa tu bandeja (y spam).` })

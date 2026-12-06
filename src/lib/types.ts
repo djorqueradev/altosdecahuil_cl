@@ -55,6 +55,7 @@ export type Booking = {
   internal_notes: string | null
   send_emails?: boolean
   reminder_sent_at?: string | null
+  early_reminder_sent_at?: string | null
   thanks_sent_at?: string | null
   created_at: string
 }

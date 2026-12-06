@@ -1,6 +1,6 @@
 // Plantillas de todos los correos. Funciones puras: reciben los datos y devuelven
 // asunto, texto oculto de vista previa, HTML y versión en texto plano.
-import { diffDays, formatDateFull, formatDateShort } from '@/lib/dates'
+import { addDays, diffDays, formatDateFull, formatDateShort } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { site } from '@/lib/site'
 import { checkInText, checkOutText } from '@/lib/settings-format'
@@ -31,6 +31,7 @@ export type Email = { subject: string; preheader: string; html: string; text: st
 
 export type TemplateId =
   | 'guest-confirmed'
+  | 'guest-reminder-early'
   | 'guest-reminder'
   | 'guest-thanks'
   | 'guest-abandoned'
@@ -41,7 +42,8 @@ export type TemplateId =
 
 export const TEMPLATES: { id: TemplateId; to: 'huésped' | 'ustedes'; name: string; when: string }[] = [
   { id: 'guest-confirmed', to: 'huésped', name: 'Reserva confirmada', when: 'Apenas Mercado Pago aprueba el pago (o al crear una reserva manual, si marcas "enviar confirmación").' },
-  { id: 'guest-reminder', to: 'huésped', name: 'Recordatorio de llegada', when: 'Unos días antes del check-in, con la dirección, horarios y cómo avisar la hora de llegada.' },
+  { id: 'guest-reminder-early', to: 'huésped', name: 'Recordatorio (una semana antes)', when: 'Una semana antes del check-in (se puede cambiar), para que vayan organizando el viaje.' },
+  { id: 'guest-reminder', to: 'huésped', name: 'Recordatorio de llegada', when: 'Unos días antes del check-in (por defecto 3), con la dirección, horarios y cómo avisar la hora de llegada.' },
   { id: 'guest-thanks', to: 'huésped', name: 'Gracias por tu visita', when: 'El día después del check-out, invitando a volver a reservar directo.' },
   { id: 'guest-abandoned', to: 'huésped', name: 'Pago no completado', when: 'Cuando vence el plazo para pagar y las fechas se liberan; trae un botón para reintentar.' },
   { id: 'guest-cancelled', to: 'huésped', name: 'Reserva cancelada', when: 'Cuando cancelan una reserva desde el panel.' },
@@ -224,8 +226,9 @@ export function guestConfirmed(ctx: EmailContext): Email {
 export function guestReminder(ctx: EmailContext, today: string): Email {
   const { booking: b, cabin, settings: s, siteUrl } = ctx
   const days = Math.max(0, diffDays(today, b.check_in))
-  const when = days <= 1 ? 'mañana' : `en ${days} días`
-  const subject = days <= 1 ? `Mañana te esperamos en Altos de Cahuil` : `Faltan ${days} días para tu llegada a Altos de Cahuil`
+  const when = days <= 1 ? 'mañana' : days === 7 ? 'en una semana' : `en ${days} días`
+  const subject =
+    days <= 1 ? `Mañana te esperamos en Altos de Cahuil` : days === 7 ? `Falta una semana para tu llegada a Altos de Cahuil` : `Faltan ${days} días para tu llegada a Altos de Cahuil`
   const preheader = `Llegas ${when}: dirección, horarios y cómo avisarnos tu hora de llegada.`
   const name = `${b.guest_first_name} ${b.guest_last_name}`.replace(/\s+-$/, '')
   const arrivalWa = wa(s.whatsapp, `Hola, soy ${name} (reserva ${b.code}). Llegaré el ${formatDateShort(b.check_in)} aproximadamente a las `)
@@ -233,7 +236,7 @@ export function guestReminder(ctx: EmailContext, today: string): Email {
 
   const body =
     eyebrow(`Llegas ${when}`) +
-    h1(`Ya casi, ${b.guest_first_name}`) +
+    h1(days > 4 ? `Falta poco, ${b.guest_first_name}` : `Ya casi, ${b.guest_first_name}`) +
     p(`Todo está listo para recibirte en <strong>${esc(cabin.name)}</strong>. Te dejamos lo importante para el viaje.`) +
     details([...stayRows(b, cabin, s), { label: 'Código', value: b.code }], { title: 'Tu estadía' }) +
     h2('Avísanos tu hora de llegada') +
@@ -259,7 +262,7 @@ export function guestReminder(ctx: EmailContext, today: string): Email {
     preheader,
     html: layout({ title: subject, preheader, body, hero: hero(siteUrl, 'recordatorio', 'Sendero hacia las cabañas'), footer: footer(ctx, `Recibes este correo por tu reserva ${b.code}`) }),
     text: text(
-      `Ya casi, ${b.guest_first_name}: llegas ${when}.`,
+      `${days > 4 ? 'Falta poco' : 'Ya casi'}, ${b.guest_first_name}: llegas ${when}.`,
       '',
       textStay(b, cabin, s),
       '',
@@ -539,12 +542,14 @@ export function ownerAlert(ctx: { siteUrl: string; settings: Settings }, title: 
 }
 
 /** Renderiza cualquier plantilla por id (lo usa la vista previa del panel). */
-export function renderTemplate(id: TemplateId, ctx: EmailContext, today: string): Email {
+export function renderTemplate(id: TemplateId, ctx: EmailContext): Email {
   switch (id) {
     case 'guest-confirmed':
       return guestConfirmed(ctx)
+    case 'guest-reminder-early':
+      return guestReminder(ctx, addDays(ctx.booking.check_in, -ctx.settings.early_reminder_days))
     case 'guest-reminder':
-      return guestReminder(ctx, today)
+      return guestReminder(ctx, addDays(ctx.booking.check_in, -ctx.settings.reminder_days))
     case 'guest-thanks':
       return guestThanks(ctx)
     case 'guest-abandoned':

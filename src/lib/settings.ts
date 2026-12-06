@@ -17,6 +17,8 @@ export type Settings = {
   notify_emails: string
   email_reminders: boolean
   reminder_days: number
+  email_early_reminders: boolean
+  early_reminder_days: number
   email_thanks: boolean
   email_abandoned: boolean
 }
@@ -35,7 +37,9 @@ export const DEFAULT_SETTINGS: Settings = {
   instagram: '',
   notify_emails: '',
   email_reminders: true,
-  reminder_days: 2,
+  reminder_days: 3,
+  email_early_reminders: true,
+  early_reminder_days: 7,
   email_thanks: true,
   email_abandoned: true,
 }
