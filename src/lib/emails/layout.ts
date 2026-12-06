@@ -190,7 +190,7 @@ export function layout(o: LayoutOpts) {
       <tr><td class="px" style="background:${C.ink};padding:${o.internal ? '20px 40px' : '28px 40px'}">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
           <td style="font-family:${SERIF};font-size:${o.internal ? 22 : 27}px;line-height:30px;font-weight:500;color:${C.cream};white-space:nowrap">
-            <a href="${esc(f.siteUrl)}" style="color:${C.cream};text-decoration:none">Altos de Cahuil</a>
+            <a href="${esc(f.siteUrl)}" style="color:${C.cream};text-decoration:none"><img src="${esc(f.siteUrl)}/email/logo.png" width="${o.internal ? 36 : 44}" height="${o.internal ? 26 : 32}" alt="" style="display:inline-block;vertical-align:middle;margin-right:12px;border:0">Altos de Cahuil</a>
           </td>
           <td align="right" class="tagline" style="font-family:${SANS};font-size:10px;line-height:14px;font-weight:700;letter-spacing:2.6px;text-transform:uppercase;color:${C.amber}">${o.internal ? 'Panel' : 'Cabañas · Pichilemu'}</td>
         </tr></table>

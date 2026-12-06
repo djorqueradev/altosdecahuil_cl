@@ -1,5 +1,6 @@
 'use client'
 
+import { LogoMark } from '@/components/logo'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
@@ -49,6 +50,7 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
       {/* Barra lateral (escritorio) */}
       <aside className="hidden w-[248px] shrink-0 flex-col border-r border-cream/[0.06] bg-[#0B0A09] px-4 py-6 md:sticky md:top-0 md:flex md:h-dvh">
         <Link href="/admin" className="px-2.5 leading-none">
+          <LogoMark size={44} bg="#0B0A09" className="mb-3" />
           <span className="block font-display text-[26px] font-semibold">Altos de Cahuil</span>
           <span className="mt-2 block text-[10px] uppercase tracking-[3px] text-muted">Administración</span>
         </Link>
@@ -88,7 +90,7 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
 
       {/* Barra superior (celular) */}
       <header className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-cream/[0.06] bg-[#0B0A09]/95 px-4 py-3 backdrop-blur md:hidden">
-        <Link href="/admin" className="font-display text-[22px] font-semibold leading-none">Altos de Cahuil</Link>
+        <Link href="/admin" className="flex items-center gap-2.5 font-display text-[22px] font-semibold leading-none"><LogoMark size={34} bg="#0B0A09" compact />Altos de Cahuil</Link>
         <div className="flex items-center gap-2">
           <button type="button" aria-label="Bloquear fechas" onClick={() => openBlock()} className="fx-ghost flex h-10 w-10 items-center justify-center rounded-full border border-cream/15"><IconBan size={18} /></button>
           <button type="button" onClick={() => openNewBooking()} className="fx-btn flex h-10 items-center gap-1.5 rounded-full bg-amber px-4 text-sm font-bold text-amber-ink"><span className="text-lg leading-none">+</span> Reserva</button>

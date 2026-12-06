@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { IconClose, IconMenu } from '@/components/icons'
+import { LogoMark } from '@/components/logo'
 import { site } from '@/lib/site'
 
 const links = [
@@ -24,9 +25,12 @@ export function SiteHeader({ overlay = false }: { overlay?: boolean }) {
       }
     >
       <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-5 py-5 md:px-[5%] md:py-7">
-        <Link href="/" className="flex flex-col leading-none text-cream" onClick={() => setOpen(false)}>
-          <span className="font-display text-2xl font-semibold tracking-wide md:text-[30px]">{site.name}</span>
-          <span className="mt-1.5 text-[10px] uppercase tracking-[4px] text-sand md:text-[11px]">{site.tagline}</span>
+        <Link href="/" className="flex items-center gap-3 text-cream md:gap-3.5" onClick={() => setOpen(false)}>
+          <LogoMark size={52} className="h-auto w-11 shrink-0 md:w-[52px]" />
+          <span className="flex flex-col leading-none">
+            <span className="font-display text-2xl font-semibold tracking-wide md:text-[30px]">{site.name}</span>
+            <span className="mt-1.5 text-[10px] uppercase tracking-[4px] text-sand md:text-[11px]">{site.tagline}</span>
+          </span>
         </Link>
 
         <nav aria-label="Principal" className="hidden items-center gap-8 text-sm font-medium md:flex">

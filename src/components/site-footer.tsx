@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { LogoMark } from '@/components/logo'
 import { site } from '@/lib/site'
 import { getSettings, phoneHref, whatsappHref } from '@/lib/settings'
 
@@ -8,7 +9,7 @@ export async function SiteFooter() {
     <footer className="border-t border-line">
       <div className="mx-auto flex max-w-[1440px] flex-wrap justify-between gap-10 px-5 pb-28 pt-16 md:px-[5%] md:pb-12">
         <div>
-          <p className="font-display text-[34px] font-semibold">{site.name}</p>
+          <p className="flex items-center gap-3.5 font-display text-[34px] font-semibold"><LogoMark size={56} />{site.name}</p>
           <p className="mt-2 text-sm text-muted">
             {site.address} · {site.locality}
           </p>
