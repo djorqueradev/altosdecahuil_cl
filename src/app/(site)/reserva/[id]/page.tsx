@@ -3,9 +3,11 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { AutoRefresh } from '@/components/auto-refresh'
+import { Confetti } from '@/components/confetti'
 import { IconChat, IconCheck, IconMail } from '@/components/icons'
 import { processOrder } from '@/lib/confirm'
 import { formatDateShort } from '@/lib/dates'
+import { getOrder, type MPOrder } from '@/lib/mercadopago'
 import { formatCLP } from '@/lib/money'
 import { site } from '@/lib/site'
 import { getSettings, whatsappHref } from '@/lib/settings'
@@ -31,24 +33,41 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
   if (!booking) notFound()
 
   // Al volver de Mercado Pago consultamos la order: confirmamos sin esperar el webhook.
-  const paymentId = typeof sp.payment_id === 'string' ? sp.payment_id : null
+  const param = (k: string) => (typeof sp[k] === 'string' ? (sp[k] as string) : '')
+  const mpStatus = param('status') || param('collection_status')
+  let order: MPOrder | null = null
   if (booking.status !== 'confirmed' && booking.mp_order_id) {
-    await processOrder(booking.mp_order_id).catch((e) => console.error(e))
-    booking = (await load(id))!
+    order = await getOrder(booking.mp_order_id).catch((e) => (console.error(e), null))
+    if (order) {
+      await processOrder(order.id, order).catch((e) => console.error(e))
+      booking = (await load(id))!
+    }
   }
 
   const waHref = whatsappHref(await getSettings(), `Hola, tengo una consulta sobre mi reserva ${booking.code}`)
   const confirmed = booking.status === 'confirmed'
-  const mpRejected = sp.status === 'rejected' || sp.collection_status === 'rejected'
-  const returnedFromMP = !!paymentId || sp.status === 'approved' || sp.collection_status === 'approved'
-  const waiting = booking.status === 'pending' && !mpRejected && returnedFromMP
+  // Pago en curso: Mercado Pago dijo aprobado/pendiente o la order tiene un pago que aún se procesa.
+  const inFlight =
+    mpStatus === 'approved' ||
+    mpStatus === 'pending' ||
+    mpStatus === 'in_process' ||
+    order?.status === 'processing' ||
+    !!order?.transactions?.payments?.some((p) => ['processing', 'pending', 'in_process', 'action_required'].includes(p.status))
+  const waiting = booking.status === 'pending' && mpStatus !== 'rejected' && inFlight
+
+  // Pago rechazado o abandonado: liberamos las fechas al tiro para que pueda reintentar
+  // (la reserva queda pendiente y vencida; la limpieza normal manda los correos de "pago no completado").
+  if (booking.status === 'pending' && !waiting && booking.expires_at && new Date(booking.expires_at) > new Date()) {
+    await supabaseAdmin().from('bookings').update({ expires_at: new Date().toISOString() }).eq('id', booking.id).eq('status', 'pending')
+  }
   const retryHref = `/cabanas/${booking.cabins.slug}?llegada=${booking.check_in}&salida=${booking.check_out}&huespedes=${booking.guests}`
 
   return (
     <main className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden px-5 py-20">
       <Image src="/fotos/dusk_sea.jpg" alt="" aria-hidden fill sizes="100vw" className="object-cover" />
       <div aria-hidden="true" className="absolute inset-0 bg-ink/75" />
-      {waiting && <AutoRefresh />}
+      {waiting && <AutoRefresh every={3000} times={40} />}
+      {confirmed && <Confetti storageKey={`ac_challas_${booking.id}`} />}
 
       <div className="fx-up relative flex w-full max-w-[640px] flex-col items-center gap-6 rounded-[22px] border border-cream/15 bg-surface/90 p-8 text-center backdrop-blur-md md:p-12">
         {confirmed ? (
@@ -61,13 +80,13 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
 
         <div>
           <h1 className="font-display text-[clamp(40px,4.4vw,60px)] font-medium leading-none">
-            {confirmed ? '¡Reserva confirmada!' : waiting ? 'Confirmando tu pago…' : 'El pago no se completó'}
+            {confirmed ? '¡Tu pago fue confirmado!' : waiting ? 'Confirmando tu pago…' : 'El pago no se completó'}
           </h1>
           <p className="mt-3.5 text-[17px] leading-relaxed text-sub">
             {confirmed
-              ? `Te esperamos en ${site.name}. Enviamos el comprobante a ${booking.guest_email}.`
+              ? `Tu reserva en ${site.name} está lista. Te enviamos el comprobante a ${booking.guest_email}.`
               : waiting
-                ? 'Esto toma unos segundos. No cierres esta página.'
+                ? 'Esto toma unos segundos, no cierres esta página. Si ya pagaste, la confirmación también te llegará por correo.'
                 : 'Tus fechas quedaron liberadas. Puedes intentarlo de nuevo cuando quieras.'}
           </p>
         </div>

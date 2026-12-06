@@ -1,6 +1,6 @@
 import 'server-only'
 import { sendBookingConfirmed, sendOwnerAlert } from '@/lib/email'
-import { getOrder, orderIsPaid } from '@/lib/mercadopago'
+import { getOrder, orderIsPaid, type MPOrder } from '@/lib/mercadopago'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
 
@@ -8,8 +8,8 @@ import type { Booking } from '@/lib/types'
  * Consulta una order de Mercado Pago y, si está pagada y cuadra con la reserva, la confirma.
  * Es idempotente: se puede llamar varias veces (webhook + regreso del huésped).
  */
-export async function processOrder(orderId: string): Promise<Booking | null> {
-  const order = await getOrder(orderId)
+export async function processOrder(orderId: string, preloaded?: MPOrder): Promise<Booking | null> {
+  const order = preloaded ?? (await getOrder(orderId))
   const bookingId = order.external_reference
   if (!bookingId) return null
 
