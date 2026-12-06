@@ -257,6 +257,7 @@ export function guestReminder(ctx: EmailContext, today: string): Email {
       { title: 'Mascotas', text: s.pets_policy },
       { title: 'Normas de la casa', text: s.house_rules },
     ]) +
+    p(`¿Qué hacer y dónde comer? Armamos una <a href="${siteUrl}/guia" style="color:${C.amberInk};font-weight:700">guía del lugar</a> con nuestros favoritos.`) +
     buttons(button(`${siteUrl}/reserva/${b.id}`, 'Ver mi reserva', 'secondary'), button(`${siteUrl}/reserva/${b.id}/gestionar`, 'Cambiar fechas o cancelar', 'secondary'))
 
   return {
@@ -278,6 +279,7 @@ export function guestReminder(ctx: EmailContext, today: string): Email {
       s.pets_policy && `Mascotas: ${s.pets_policy}`,
       s.house_rules && `Normas de la casa: ${s.house_rules}`,
       '',
+      `Guía del lugar (qué hacer y dónde comer): ${siteUrl}/guia`,
       `Cambiar fechas o cancelar: ${siteUrl}/reserva/${b.id}/gestionar`,
       '',
       textFooter(ctx),

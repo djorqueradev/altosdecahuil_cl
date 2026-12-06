@@ -11,6 +11,7 @@ const links = [
   { href: '/#experiencia', label: 'Experiencia' },
   { href: '/#galeria', label: 'Galería' },
   { href: '/#ubicacion', label: 'Ubicación' },
+  { href: '/guia', label: 'Guía' },
 ]
 
 export function SiteHeader({ overlay = false }: { overlay?: boolean }) {

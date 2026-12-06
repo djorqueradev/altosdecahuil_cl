@@ -28,6 +28,7 @@ export async function SiteFooter() {
         </div>
         <div className="flex flex-col gap-2.5 text-sm text-muted">
           <Link href="/cabanas" className="fx-link self-start">Ver disponibilidad</Link>
+          <Link href="/guia" className="fx-link self-start">Guía del lugar</Link>
           <Link href="/condiciones" className="fx-link self-start">Condiciones de reserva</Link>
           <p className="mt-3 text-xs uppercase tracking-[2px] text-muted/80">También estamos en</p>
           {site.listings.map((l) => (
