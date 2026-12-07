@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { IconChevronLeft, IconChevronRight } from '@/components/icons'
-import { addDays, addMonths, daysInMonth, formatDateFull, formatMonth, startOfMonth, weekdayMondayFirst } from '@/lib/dates'
+import { addDays, addMonths, daysInMonth, formatDate, formatDateFull, formatMonth, startOfMonth, weekdayMondayFirst } from '@/lib/dates'
 
 const WEEKDAYS = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do']
 
@@ -20,6 +20,8 @@ type Props = {
   /** Si se indica, se envía en formularios como <input type="hidden"> */
   name?: string
   placeholder?: string
+  /** Estilo de campo con flechita (como el de Huéspedes) y fecha legible ("lun, 10 may"). */
+  chevron?: boolean
   /** Clases del botón que muestra la fecha */
   className?: string
   /** Mes que se muestra al abrir si no hay valor */
@@ -28,7 +30,7 @@ type Props = {
 }
 
 /** Selector de fecha propio: siempre muestra dd/mm/aaaa, sin depender del idioma del navegador. */
-export function DatePicker({ value, onChange, min, name, placeholder = 'dd/mm/aaaa', className = '', openTo, ...rest }: Props) {
+export function DatePicker({ value, onChange, min, name, placeholder = 'dd/mm/aaaa', chevron = false, className = '', openTo, ...rest }: Props) {
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState(() => startOfMonth(value || openTo || min || new Date().toISOString().slice(0, 10)))
   const [pos, setPos] = useState<CSSProperties>({})
@@ -103,9 +105,24 @@ export function DatePicker({ value, onChange, min, name, placeholder = 'dd/mm/aa
         aria-expanded={open}
         aria-controls={open ? popId : undefined}
         aria-label={rest['aria-label'] ? `${rest['aria-label']}: ${value ? formatDateFull(value) : 'sin elegir'}` : undefined}
-        className={`text-left tabular-nums ${value ? 'text-cream' : 'text-muted/80'} ${className}`}
+        className={
+          chevron
+            ? `flex w-full items-center justify-between gap-3 text-left ${value ? 'text-cream' : 'text-sand'} ${className}`
+            : `text-left tabular-nums ${value ? 'text-cream' : 'text-muted/80'} ${className}`
+        }
       >
-        {value ? toDMY(value) : placeholder}
+        {chevron ? (
+          <>
+            <span>{value ? formatDate(value) : placeholder}</span>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}>
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </>
+        ) : value ? (
+          toDMY(value)
+        ) : (
+          placeholder
+        )}
       </button>
 
       {open && createPortal(

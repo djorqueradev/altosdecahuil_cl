@@ -283,17 +283,23 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
             <p className="text-[15px] text-sub">Precio por confirmar</p>
           )}
           <div className="mt-5 grid grid-cols-2 overflow-hidden rounded-xl border border-cream/20">
-            <button type="button" onClick={toCalendar} className="border-r border-cream/20 px-3.5 py-3 text-left transition-colors hover:bg-cream/[0.04]">
-              <span className="block text-[11px] uppercase tracking-[2px] text-muted">Llegada</span>
-              <span className={`mt-1 block text-base ${checkIn ? '' : 'text-amber'}`}>{checkIn ? formatDate(checkIn) : 'Elige en el calendario'}</span>
+            <button type="button" onClick={toCalendar} className="flex flex-col gap-1 border-r border-cream/20 px-3.5 py-3 text-left">
+              <span className="text-[11px] uppercase tracking-[2px] text-muted">Llegada</span>
+              <span className={`flex items-center justify-between gap-1.5 whitespace-nowrap text-[15px] ${checkIn ? 'text-cream' : 'text-sand'}`}>
+                {checkIn ? formatDate(checkIn) : 'Agregar fecha'}
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted"><path d="m6 9 6 6 6-6" /></svg>
+              </span>
             </button>
-            <button type="button" onClick={toCalendar} className="px-3.5 py-3 text-left transition-colors hover:bg-cream/[0.04]">
-              <span className="block text-[11px] uppercase tracking-[2px] text-muted">Salida</span>
-              <span className={`mt-1 block text-base ${checkIn && !checkOut ? 'text-amber' : ''}`}>{checkOut ? formatDate(checkOut) : checkIn ? 'Elige en el calendario' : '—'}</span>
+            <button type="button" onClick={toCalendar} className="flex flex-col gap-1 px-3.5 py-3 text-left">
+              <span className="text-[11px] uppercase tracking-[2px] text-muted">Salida</span>
+              <span className={`flex items-center justify-between gap-1.5 whitespace-nowrap text-[15px] ${checkOut ? 'text-cream' : 'text-sand'}`}>
+                {checkOut ? formatDate(checkOut) : 'Agregar fecha'}
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted"><path d="m6 9 6 6 6-6" /></svg>
+              </span>
             </button>
             <div className="col-span-2 flex flex-col gap-1 border-t border-cream/20 px-3.5 py-3">
               <span aria-hidden="true" className="text-[11px] uppercase tracking-[2px] text-muted">Huéspedes</span>
-              <GuestPicker aria-label="Huéspedes" value={party} onChange={setParty} maxPeople={maxGuests} maxPets={maxPets} className="fx-field p-0 text-base text-cream" />
+              <GuestPicker variant="expand" aria-label="Huéspedes" value={party} onChange={setParty} maxPeople={maxGuests} maxPets={maxPets} className="rounded-md p-0 text-base text-cream focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber" />
             </div>
           </div>
         </div>

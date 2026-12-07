@@ -10,31 +10,32 @@ type Props = {
   /** Máximo de personas (adultos + niños). */
   maxPeople: number
   maxPets: number
-  /** "inline": las filas a la vista; "popover": un botón que las abre. */
-  variant?: 'inline' | 'popover'
+  /** "inline": las filas a la vista; "expand": un botón que las despliega ahí mismo; "popover": ventana flotante. */
+  variant?: 'inline' | 'expand' | 'popover'
   className?: string
   'aria-label'?: string
 }
 
 function Stepper({ label, hint, value, min, max, onChange }: { label: string; hint: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
+  // Un solo control rectangular (− valor +), en la línea de los demás campos.
   const btn =
-    'flex h-10 w-10 items-center justify-center rounded-full border border-cream/30 text-lg leading-none text-cream transition-colors hover:border-amber hover:text-amber disabled:opacity-25 disabled:hover:border-cream/30 disabled:hover:text-cream'
+    'flex h-10 w-10 items-center justify-center text-lg leading-none text-sand transition-colors hover:bg-cream/[0.06] hover:text-amber disabled:text-muted/40 disabled:hover:bg-transparent'
   return (
     <div className="flex items-center justify-between gap-4 py-2.5">
       <div>
         <p className="text-[15px] font-semibold text-cream">{label}</p>
         <p className="text-[12px] text-muted">{hint}</p>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center overflow-hidden rounded-[10px] border border-cream/20">
         <button type="button" aria-label={`Quitar ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(value - 1)} className={btn}>−</button>
-        <span aria-live="polite" className="w-5 text-center text-[16px] font-semibold tabular-nums">{value}</span>
+        <span aria-live="polite" className="flex h-10 w-10 items-center justify-center border-x border-cream/15 text-[15px] font-semibold tabular-nums text-cream">{value}</span>
         <button type="button" aria-label={`Agregar ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(value + 1)} className={btn}>+</button>
       </div>
     </div>
   )
 }
 
-function Rows({ value, onChange, maxPeople, maxPets }: Props) {
+export function GuestRows({ value, onChange, maxPeople, maxPets }: Pick<Props, 'value' | 'onChange' | 'maxPeople' | 'maxPets'>) {
   const people = partyGuests(value)
   return (
     <div className="flex flex-col divide-y divide-cream/10">
@@ -89,7 +90,19 @@ export function GuestPicker(props: Props) {
     }
   }, [open])
 
-  if (variant === 'inline') return <div className={className}><Rows {...props} /></div>
+  if (variant === 'inline') return <div className={className}><GuestRows {...props} /></div>
+
+  if (variant === 'expand')
+    return (
+      <div>
+        <GuestSummaryButton value={value} open={open} onToggle={() => setOpen((o) => !o)} className={className} label={props['aria-label']} />
+        {open && (
+          <div className="fx-up mt-2">
+            <GuestRows {...props} />
+          </div>
+        )}
+      </div>
+    )
 
   return (
     <>
@@ -113,7 +126,7 @@ export function GuestPicker(props: Props) {
             style={pos}
             className="fx-up fixed z-[90] rounded-2xl border border-cream/15 bg-surface p-4 shadow-2xl shadow-black/50"
           >
-            <Rows {...props} />
+            <GuestRows {...props} />
             <button type="button" onClick={() => setOpen(false)} className="fx-btn mt-3 min-h-11 w-full rounded-full bg-amber font-bold text-amber-ink">
               Listo
             </button>
@@ -121,5 +134,23 @@ export function GuestPicker(props: Props) {
           document.body,
         )}
     </>
+  )
+}
+
+/** El resumen ("2 adultos, 1 niño") que abre o cierra las filas. */
+export function GuestSummaryButton({ value, open, onToggle, className = '', label }: { value: Party; open: boolean; onToggle: () => void; className?: string; label?: string }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={label ? `${label}: ${partyLabel(value)}` : undefined}
+      onClick={onToggle}
+      className={`flex w-full items-center justify-between gap-3 text-left ${className}`}
+    >
+      <span>{partyLabel(value)}</span>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}>
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </button>
   )
 }
