@@ -143,6 +143,16 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
     return { past, busyNight, disabled, isStart, isEnd, inRange }
   }
 
+  // Lleva al calendario (los cuadros de fecha de la tarjeta y la barra de abajo en celular).
+  function toCalendar() {
+    const el = document.getElementById('disponibilidad')
+    if (!el) return
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' })
+    const day = el.querySelector<HTMLButtonElement>('button[data-day]:not(:disabled)')
+    day?.focus({ preventScroll: true })
+  }
+
   const reserveHref =
     checkIn && checkOut
       ? `/reservar?${new URLSearchParams({ cabana: both ? 'both' : auto ? 'auto' : cabin.slug, llegada: checkIn, salida: checkOut, ...partyParams(party) })}`
@@ -231,6 +241,7 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
                       <button
                         key={d}
                         type="button"
+                        data-day={d}
                         disabled={s.disabled}
                         onClick={() => pick(d)}
                         // Solo con mouse: en iPhone, cambiar la vista al "pasar por encima" hace que Safari se coma el primer toque.
@@ -272,14 +283,14 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
             <p className="text-[15px] text-sub">Precio por confirmar</p>
           )}
           <div className="mt-5 grid grid-cols-2 overflow-hidden rounded-xl border border-cream/20">
-            <div className="border-r border-cream/20 px-3.5 py-3">
-              <p className="text-[11px] uppercase tracking-[2px] text-muted">Llegada</p>
-              <p className="mt-1 text-base">{checkIn ? formatDate(checkIn) : 'Elige en el calendario'}</p>
-            </div>
-            <div className="px-3.5 py-3">
-              <p className="text-[11px] uppercase tracking-[2px] text-muted">Salida</p>
-              <p className="mt-1 text-base">{checkOut ? formatDate(checkOut) : '—'}</p>
-            </div>
+            <button type="button" onClick={toCalendar} className="border-r border-cream/20 px-3.5 py-3 text-left transition-colors hover:bg-cream/[0.04]">
+              <span className="block text-[11px] uppercase tracking-[2px] text-muted">Llegada</span>
+              <span className={`mt-1 block text-base ${checkIn ? '' : 'text-amber'}`}>{checkIn ? formatDate(checkIn) : 'Elige en el calendario'}</span>
+            </button>
+            <button type="button" onClick={toCalendar} className="px-3.5 py-3 text-left transition-colors hover:bg-cream/[0.04]">
+              <span className="block text-[11px] uppercase tracking-[2px] text-muted">Salida</span>
+              <span className={`mt-1 block text-base ${checkIn && !checkOut ? 'text-amber' : ''}`}>{checkOut ? formatDate(checkOut) : checkIn ? 'Elige en el calendario' : '—'}</span>
+            </button>
             <div className="col-span-2 flex flex-col gap-1 border-t border-cream/20 px-3.5 py-3">
               <span aria-hidden="true" className="text-[11px] uppercase tracking-[2px] text-muted">Huéspedes</span>
               <GuestPicker aria-label="Huéspedes" value={party} onChange={setParty} maxPeople={maxGuests} maxPets={maxPets} className="fx-field p-0 text-base text-cream" />
@@ -300,7 +311,9 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
                 <p className="text-[13px] text-sub">{formatDate(checkIn!)} → {formatDate(checkOut!)} · {nights} {nights === 1 ? 'noche' : 'noches'}</p>
               </>
             ) : (
-              <p className="text-sm text-sub">{checkIn ? 'Elige la fecha de salida' : 'Elige tus fechas'}</p>
+              <button type="button" onClick={toCalendar} className="text-left text-sm font-semibold text-amber underline underline-offset-4">
+                {checkIn ? 'Elige la fecha de salida' : 'Elige tus fechas'}
+              </button>
             )}
           </div>
           {reserveHref && priceSet ? (
