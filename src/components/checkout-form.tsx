@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { GuestPicker } from '@/components/guest-picker'
 import { IconCard } from '@/components/icons'
-import { partyGuests, type Party } from '@/lib/guests'
+import { MIN_AGE, partyGuests, type Party } from '@/lib/guests'
 import { formatCLP } from '@/lib/money'
 
 type Props = { cabinSlug: string; checkIn: string; checkOut: string; initialParty: Party; maxPeople: number; maxPets: number; total: number }
@@ -51,6 +51,10 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
     const fd = new FormData(e.currentTarget)
     if (!fd.get('accept')) {
       setError('Debes aceptar las condiciones de reserva.')
+      return
+    }
+    if (!fd.get('age')) {
+      setError(`Quien hace el check-in debe tener ${MIN_AGE} años o más.`)
       return
     }
     setLoading(true)
@@ -139,6 +143,10 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
             </Link>
             .
           </span>
+        </label>
+        <label className="flex items-start gap-3 text-sm leading-normal text-sub">
+          <input type="checkbox" name="age" className="mt-0.5 h-5 w-5 shrink-0 accent-amber" />
+          <span>Quien hace el check-in tiene <strong className="text-cream">{MIN_AGE} años o más</strong> y presentará su carnet o pasaporte.</span>
         </label>
 
         {error && (

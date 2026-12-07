@@ -2,6 +2,9 @@
 
 export type Party = { adults: number; children: number; pets: number }
 
+/** Edad mínima de quien hace el check-in (por fiestas y responsabilidad). */
+export const MIN_AGE = 25
+
 /** Mascotas permitidas por cabaña. */
 export const MAX_PETS_PER_CABIN = 2
 
