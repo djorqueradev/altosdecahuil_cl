@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { CheckoutForm } from '@/components/checkout-form'
 import { IconCheck } from '@/components/icons'
-import { getCabin, getQuote, isRangeFree } from '@/lib/data'
+import { getCabin, getCabins, getQuote, isRangeFree } from '@/lib/data'
 import { diffDays, formatDate, isISODate, todayInChile } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { site } from '@/lib/site'
@@ -17,17 +17,33 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
   const slug = typeof sp.cabana === 'string' ? sp.cabana : ''
   const llegada = typeof sp.llegada === 'string' ? sp.llegada : ''
   const salida = typeof sp.salida === 'string' ? sp.salida : ''
-  const cabin = slug ? await getCabin(slug) : null
-  if (!cabin) redirect('/cabanas')
-
-  const guests = Math.min(Math.max(Number(sp.huespedes) || 2, 1), cabin.capacity)
+  const auto = slug === 'auto'
   const today = todayInChile()
   const validDates = isISODate(llegada) && isISODate(salida) && llegada >= today && salida > llegada
-  if (!validDates) redirect(`/cabanas/${cabin.slug}`)
+  const back = (s: string) => `/cabanas${s ? `/${s}` : ''}${validDates ? `?llegada=${llegada}&salida=${salida}&huespedes=${sp.huespedes ?? 2}` : ''}`
+
+  // Modo "te asignamos una": buscamos la primera cabaña libre para mostrar precio y resumen.
+  let cabin = null
+  if (auto) {
+    if (!validDates) redirect('/cabanas')
+    for (const c of await getCabins()) {
+      if (await isRangeFree(c.id, llegada, salida)) {
+        cabin = await getCabin(c.slug)
+        break
+      }
+    }
+    if (!cabin) redirect(back(''))
+  } else {
+    cabin = slug ? await getCabin(slug) : null
+    if (!cabin) redirect('/cabanas')
+    if (!validDates) redirect(`/cabanas/${cabin.slug}`)
+  }
+
+  const guests = Math.min(Math.max(Number(sp.huespedes) || 2, 1), cabin.capacity)
   const nights = diffDays(llegada, salida)
   const [free, q] = await Promise.all([isRangeFree(cabin.id, llegada, salida), getQuote(cabin.id, llegada, salida)])
   if (!free || nights < q.min_nights || q.has_unpriced) {
-    redirect(`/cabanas/${cabin.slug}?llegada=${llegada}&salida=${salida}&huespedes=${guests}`)
+    redirect(auto ? back('') : `/cabanas/${cabin.slug}?llegada=${llegada}&salida=${salida}&huespedes=${guests}`)
   }
   const subtotal = q.subtotal
   const total = q.total
@@ -58,20 +74,21 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
 
       <main className="mx-auto flex max-w-[1240px] flex-wrap items-start gap-14 px-5 pb-32 pt-14 md:px-[5%]">
         <div className="fx-up min-w-0 flex-[999_1_560px]">
-          <Link href={`/cabanas/${cabin.slug}?llegada=${llegada}&salida=${salida}&huespedes=${guests}`} className="fx-link text-sm text-amber">
-            ← Volver a la cabaña
+          <Link href={auto ? back('') : `/cabanas/${cabin.slug}?llegada=${llegada}&salida=${salida}&huespedes=${guests}`} className="fx-link text-sm text-amber">
+            ← Volver a las fechas
           </Link>
           <h1 className="mb-10 mt-3.5 font-display text-[clamp(40px,4.4vw,60px)] font-medium leading-none">Completa tu reserva</h1>
-          <CheckoutForm cabinSlug={cabin.slug} checkIn={llegada} checkOut={salida} guests={guests} total={total} />
+          <CheckoutForm cabinSlug={auto ? 'auto' : cabin.slug} checkIn={llegada} checkOut={salida} guests={guests} total={total} />
         </div>
 
         <aside aria-label="Resumen de la reserva" className="fx-up fx-d2 min-w-0 flex-[1_1_360px] overflow-hidden rounded-2xl bg-surface md:sticky md:top-8">
           <div className="relative h-[220px]">
-            <Image src={cabin.cover_image} alt={cabin.name} fill sizes="400px" className="object-cover" />
+            <Image src={auto ? '/fotos/two_cabins.jpg' : cabin.cover_image} alt={auto ? 'Las cabañas de Altos de Cahuil' : cabin.name} fill sizes="400px" className="object-cover" />
           </div>
           <div className="flex flex-col gap-4 p-6">
             <div>
-              <p className="font-display text-[32px] font-semibold">{cabin.name}</p>
+              <p className="font-display text-[32px] font-semibold">{auto ? 'Una cabaña' : cabin.name}</p>
+              {auto && <p className="mt-1 text-sm text-sub">Las dos son iguales: te asignamos una al confirmar y te contamos cuál en el correo.</p>}
               <p className="mt-1 text-sm text-muted">{site.address}, {site.locality}</p>
             </div>
             <dl className="grid grid-cols-2 gap-3.5 border-y border-line py-4">

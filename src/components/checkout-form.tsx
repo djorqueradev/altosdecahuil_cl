@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
 import { IconCard } from '@/components/icons'
 import { formatCLP } from '@/lib/money'
 
@@ -11,10 +12,35 @@ const input =
   'fx-field min-h-[50px] rounded-[10px] border border-cream/20 bg-surface px-3.5 text-base text-cream placeholder:text-muted/70'
 const label = 'flex flex-col gap-2 text-sm font-semibold'
 const legend = 'mb-5 p-0 text-[13px] font-bold uppercase tracking-[3px] text-amber'
+const PENDING_KEY = 'ac_pending_booking'
 
 export function CheckoutForm({ cabinSlug, checkIn, checkOut, guests, total }: Props) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const router = useRouter()
+
+  // Si vuelve desde Mercado Pago con "atrás", el navegador muestra esta página tal como quedó
+  // ("Conectando…"). La dejamos lista para reintentar y soltamos las fechas del intento sin pagar.
+  useEffect(() => {
+    const check = async () => {
+      setLoading(false)
+      let pending: string | null = null
+      try { pending = sessionStorage.getItem(PENDING_KEY) } catch {}
+      if (!pending) return
+      try { sessionStorage.removeItem(PENDING_KEY) } catch {}
+      const r = await fetch(`/api/bookings/${pending}/release`, { method: 'POST' }).then((x) => x.json()).catch(() => null)
+      if (r?.confirmed || r?.pending) {
+        router.replace(`/reserva/${pending}`)
+        return
+      }
+      setNotice('No se completó el pago. Puedes intentarlo de nuevo cuando quieras: tus datos siguen aquí.')
+    }
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) check() }
+    check()
+    window.addEventListener('pageshow', onShow)
+    return () => window.removeEventListener('pageshow', onShow)
+  }, [router])
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -45,6 +71,7 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, guests, total }: Pr
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'No pudimos crear la reserva.')
+      try { sessionStorage.setItem(PENDING_KEY, data.bookingId) } catch {}
       window.location.href = data.checkoutUrl
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ocurrió un error. Inténtalo de nuevo.')
@@ -54,6 +81,9 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, guests, total }: Pr
 
   return (
     <form onSubmit={onSubmit} aria-label="Datos del huésped y pago" className="flex flex-col gap-10">
+      {notice && (
+        <p role="status" className="rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-[15px] text-amber-light">{notice}</p>
+      )}
       <fieldset className="flex flex-col gap-4 border-0 p-0">
         <legend className={legend}>Datos del huésped principal</legend>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-4">

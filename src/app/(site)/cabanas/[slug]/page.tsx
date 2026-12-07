@@ -115,7 +115,7 @@ export default async function CabinPage(props: PageProps<'/cabanas/[slug]'>) {
                   {[
                     ['Check-in', checkInText(settings) || 'Consúltanos'],
                     ['Check-out', settings.check_out_until ? `Hasta las ${settings.check_out_until}` : 'Consúltanos'],
-                    ['Cancelación', orConsult(settings.cancellation_policy)],
+                    ['Cancelación', 'Gratis hasta 24 horas antes del check-in. Detalles en las condiciones de reserva.'],
                     ['Mascotas', orConsult(settings.pets_policy)],
                   ].map(([k, v]) => (
                     <div key={k} className="fx-tile rounded-[10px] bg-surface p-5">

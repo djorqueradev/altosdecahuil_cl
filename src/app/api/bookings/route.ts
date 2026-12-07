@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { getCabin } from '@/lib/data'
+import { getBusyRanges, getCabin, getCabins } from '@/lib/data'
+import { addDays, nightIsBusy } from '@/lib/dates'
 import { isISODate } from '@/lib/dates'
 import { createOrder } from '@/lib/mercadopago'
 import { getSettings } from '@/lib/settings'
@@ -9,6 +10,7 @@ import { syncChannels } from '@/lib/sync'
 import type { Booking } from '@/lib/types'
 
 const Body = z.object({
+  /** Slug de la cabaña, o "auto" para que asignemos una libre (las dos son iguales). */
   cabin: z.string().min(1).max(60),
   checkIn: z.string().refine(isISODate, 'Fecha inválida'),
   checkOut: z.string().refine(isISODate, 'Fecha inválida'),
@@ -44,29 +46,69 @@ export async function POST(req: Request) {
   }
   const b = parsed.data
 
-  const cabin = await getCabin(b.cabin)
-  if (!cabin) return NextResponse.json({ error: ERRORS.CABIN_NOT_FOUND }, { status: 404 })
+  const db = supabaseAdmin()
+
+  // Si la misma persona ya tenía un intento sin pagar que se cruza con estas fechas (volvió atrás desde
+  // Mercado Pago), lo soltamos: así puede reintentar sin chocar con su propia reserva.
+  await db
+    .from('bookings')
+    .update({ expires_at: new Date().toISOString() })
+    .eq('status', 'pending')
+    .ilike('guest_email', b.email)
+    .lt('check_in', b.checkOut)
+    .gt('check_out', b.checkIn)
+
+  // Cabañas a probar: la pedida, o todas (las más "ajustadas" primero, para no dejar huecos sueltos).
+  let candidates = []
+  if (b.cabin === 'auto') {
+    const all = (await getCabins()).filter((c) => b.guests <= c.capacity)
+    const scored = await Promise.all(
+      all.map(async (c) => {
+        const busy = await getBusyRanges(c.id, addDays(b.checkIn, -1), addDays(b.checkOut, 1)).catch(() => [])
+        const snug = (nightIsBusy(addDays(b.checkIn, -1), busy) ? 1 : 0) + (nightIsBusy(b.checkOut, busy) ? 1 : 0)
+        return { c, snug }
+      }),
+    )
+    candidates = scored.sort((x, y) => y.snug - x.snug).map((x) => x.c)
+    if (!candidates.length) return NextResponse.json({ error: 'No tenemos cabañas para esa cantidad de personas.' }, { status: 400 })
+  } else {
+    const cabin = await getCabin(b.cabin)
+    if (!cabin) return NextResponse.json({ error: ERRORS.CABIN_NOT_FOUND }, { status: 404 })
+    candidates = [cabin]
+  }
 
   // Trae lo último de Booking/Airbnb antes de bloquear las fechas (si tarda, seguimos igual).
-  await Promise.race([syncChannels(cabin.id).catch(() => null), new Promise((r) => setTimeout(r, 6000))])
+  await Promise.race([
+    Promise.all(candidates.map((c) => syncChannels(c.id).catch(() => null))),
+    new Promise((r) => setTimeout(r, 6000)),
+  ])
 
-  const db = supabaseAdmin()
-  const { data, error } = await db.rpc('create_direct_booking', {
-    p_cabin_slug: cabin.slug,
-    p_check_in: b.checkIn,
-    p_check_out: b.checkOut,
-    p_guests: b.guests,
-    p_first_name: b.firstName,
-    p_last_name: b.lastName,
-    p_email: b.email,
-    p_phone: b.phone,
-    p_document: b.document ?? '',
-    p_arrival_window: b.arrivalWindow ?? '',
-    p_notes: b.notes ?? '',
-    p_hold_minutes: 30,
-  })
+  let data: unknown = null
+  let error: { message: string } | null = null
+  let cabin = candidates[0]
+  for (const c of candidates) {
+    cabin = c
+    const r = await db.rpc('create_direct_booking', {
+      p_cabin_slug: c.slug,
+      p_check_in: b.checkIn,
+      p_check_out: b.checkOut,
+      p_guests: b.guests,
+      p_first_name: b.firstName,
+      p_last_name: b.lastName,
+      p_email: b.email,
+      p_phone: b.phone,
+      p_document: b.document ?? '',
+      p_arrival_window: b.arrivalWindow ?? '',
+      p_notes: b.notes ?? '',
+      p_hold_minutes: 30,
+    })
+    data = r.data
+    error = r.error
+    if (!error || !error.message.startsWith('NOT_AVAILABLE')) break
+  }
   if (error) {
-    return NextResponse.json({ error: friendly(error.message) }, { status: error.message.startsWith('NOT_AVAILABLE') ? 409 : 400 })
+    const msg = b.cabin === 'auto' && error.message.startsWith('NOT_AVAILABLE') ? 'Lo sentimos, ya no quedan cabañas libres para esas fechas. Elige otras.' : friendly(error.message)
+    return NextResponse.json({ error: msg }, { status: error.message.startsWith('NOT_AVAILABLE') ? 409 : 400 })
   }
   const booking = data as Booking
 

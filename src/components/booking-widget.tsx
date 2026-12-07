@@ -31,7 +31,10 @@ type CabinInfo = {
 type Props = {
   cabin: CabinInfo
   today: string
-  busy: Range[]
+  /** Noches ocupadas de la cabaña. */
+  busy?: Range[]
+  /** Modo "te asignamos una": las ocupadas de cada cabaña; una fecha sirve si alguna está libre. */
+  busySets?: Range[][]
   rates?: Rate[]
   initialCheckIn?: string
   initialCheckOut?: string
@@ -48,13 +51,19 @@ function rangeFree(from: string, to: string, busy: Range[]) {
   return true
 }
 
-export function BookingWidget({ cabin, today, busy, rates = [], initialCheckIn, initialCheckOut, initialGuests, before, after }: Props) {
+export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], initialCheckIn, initialCheckOut, initialGuests, before, after }: Props) {
+  const auto = !!busySets
+  const sets = busySets ?? [busy]
+  const nightBusy = (d: string) => sets.every((s) => nightIsBusy(d, s))
+  const free = (from: string, to: string) => sets.some((s) => rangeFree(from, to, s))
+  const cabinsLeft = (from: string, to: string) => sets.filter((s) => rangeFree(from, to, s)).length
+
   const validInitial =
     initialCheckIn &&
     initialCheckOut &&
     initialCheckIn >= today &&
     initialCheckOut > initialCheckIn &&
-    rangeFree(initialCheckIn, initialCheckOut, busy)
+    free(initialCheckIn, initialCheckOut)
 
   const [checkIn, setCheckIn] = useState<string | null>(validInitial ? initialCheckIn! : null)
   const [checkOut, setCheckOut] = useState<string | null>(validInitial ? initialCheckOut! : null)
@@ -64,10 +73,11 @@ export function BookingWidget({ cabin, today, busy, rates = [], initialCheckIn, 
   )
   const [hover, setHover] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(
-    initialCheckIn && !validInitial ? 'Las fechas que buscabas no están disponibles en esta cabaña. Elige otras en el calendario.' : null,
+    initialCheckIn && !validInitial ? auto ? 'Las fechas que buscabas ya no están disponibles. Elige otras en el calendario.' : 'Las fechas que buscabas no están disponibles en esta cabaña. Elige otras en el calendario.' : null,
   )
 
   const nights = checkIn && checkOut ? diffDays(checkIn, checkOut) : 0
+  const left = auto && checkIn && checkOut ? cabinsLeft(checkIn, checkOut) : 0
   const q = checkIn && checkOut ? quote(cabin, checkIn, checkOut, rates) : null
   const subtotal = q?.subtotal ?? 0
   const total = q?.total ?? 0
@@ -82,18 +92,18 @@ export function BookingWidget({ cabin, today, busy, rates = [], initialCheckIn, 
   function pick(d: string) {
     setMessage(null)
     if (!checkIn || (checkIn && checkOut)) {
-      if (nightIsBusy(d, busy)) return
+      if (nightBusy(d)) return
       setCheckIn(d)
       setCheckOut(null)
       return
     }
     if (d <= checkIn) {
-      if (nightIsBusy(d, busy)) return
+      if (nightBusy(d)) return
       setCheckIn(d)
       return
     }
-    if (!rangeFree(checkIn, d, busy)) {
-      if (nightIsBusy(d, busy)) {
+    if (!free(checkIn, d)) {
+      if (nightBusy(d)) {
         setMessage('Hay noches ocupadas entre esas fechas.')
         return
       }
@@ -111,11 +121,11 @@ export function BookingWidget({ cabin, today, busy, rates = [], initialCheckIn, 
 
   function dayState(d: string) {
     const past = d < today
-    const busyNight = nightIsBusy(d, busy)
+    const busyNight = nightBusy(d)
     const selectingOut = !!checkIn && !checkOut
-    const canBeCheckout = selectingOut && d > checkIn! && rangeFree(checkIn!, d, busy)
+    const canBeCheckout = selectingOut && d > checkIn! && free(checkIn!, d)
     const disabled = past || (busyNight && !canBeCheckout)
-    const end = checkOut ?? (selectingOut && hover && hover > checkIn! && rangeFree(checkIn!, hover, busy) ? hover : null)
+    const end = checkOut ?? (selectingOut && hover && hover > checkIn! && free(checkIn!, hover) ? hover : null)
     const isStart = d === checkIn
     const isEnd = !!end && d === end
     const inRange = !!checkIn && !!end && d > checkIn && d < end
@@ -124,7 +134,7 @@ export function BookingWidget({ cabin, today, busy, rates = [], initialCheckIn, 
 
   const reserveHref =
     checkIn && checkOut
-      ? `/reservar?${new URLSearchParams({ cabana: cabin.slug, llegada: checkIn, salida: checkOut, huespedes: String(guests) })}`
+      ? `/reservar?${new URLSearchParams({ cabana: auto ? 'auto' : cabin.slug, llegada: checkIn, salida: checkOut, huespedes: String(guests) })}`
       : null
 
   return (
@@ -208,7 +218,7 @@ export function BookingWidget({ cabin, today, busy, rates = [], initialCheckIn, 
 
       {/* Tarjeta de reserva: flota abajo en celular */}
       <aside
-        aria-label={`Reservar ${cabin.name}`}
+        aria-label={auto ? 'Reservar una cabaña' : `Reservar ${cabin.name}`}
         className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 p-4 backdrop-blur md:sticky md:top-8 md:z-auto md:min-w-0 md:flex-[1_1_360px] md:rounded-2xl md:border md:p-7"
       >
         <div className="hidden md:block">
@@ -240,6 +250,11 @@ export function BookingWidget({ cabin, today, busy, rates = [], initialCheckIn, 
           </div>
         </div>
 
+        {auto && left > 0 && (
+          <p className="mb-3 text-center text-[13px] font-semibold text-amber md:mb-0 md:mt-4">
+            {left === 1 ? '¡Queda 1 cabaña para estas fechas!' : `Quedan ${left} cabañas para estas fechas`}
+          </p>
+        )}
         <div className="flex items-center justify-between gap-3 md:mt-5 md:block">
           <div className="md:hidden">
             {nights ? (

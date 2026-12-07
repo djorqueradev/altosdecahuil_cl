@@ -92,33 +92,27 @@ export default async function HomePage() {
       <section id="cabanas" className="mx-auto max-w-[1440px] scroll-mt-8 px-5 pb-36 pt-10 md:px-[5%]">
         <Reveal className="mb-12 flex flex-wrap items-end justify-between gap-6">
           <h2 className={h2}>Nuestras cabañas</h2>
-          <p className="max-w-[360px] text-[15px] text-muted">
-            Dos cabañas independientes, iguales en comodidad. Reserva una o las dos para venir en grupo.
+          <p className="max-w-[380px] text-[15px] text-muted">
+            Dos cabañas independientes e iguales en todo. Tú eliges las fechas y te asignamos una.
           </p>
         </Reveal>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,460px),1fr))] gap-8">
-          {cabins.map((c, i) => (
-            <Reveal key={c.id} delay={i * 120}>
-              <Link href={`/cabanas/${c.slug}`} className="fx-card flex h-full flex-col overflow-hidden rounded-[10px] bg-surface">
-                <div className="relative h-[320px] overflow-hidden md:h-[420px]">
-                  <Image src={c.cover_image} alt={`Exterior de la ${c.name}`} fill sizes="(max-width: 1000px) 100vw, 50vw" className="fx-zoom object-cover" />
-                </div>
-                <div className="flex flex-col gap-3.5 p-8">
-                  <div className="flex flex-wrap items-baseline justify-between gap-4">
-                    <h3 className="font-display text-[38px] font-semibold">{c.name}</h3>
-                    <CabinPrice price={c.price_per_night} className="text-[15px] text-sub" />
-                  </div>
-                  <p className="text-[15px] leading-relaxed text-muted">
-                    Hasta {c.capacity} huéspedes · {c.bedrooms_summary}
-                  </p>
-                  <span className="fx-link mt-2 self-start border-b border-amber pb-1 font-semibold text-amber">
-                    Ver fechas disponibles →
-                  </span>
-                </div>
-              </Link>
-            </Reveal>
-          ))}
-        </div>
+        <Reveal>
+          <Link href="/cabanas" className="fx-card grid overflow-hidden rounded-[10px] bg-surface md:grid-cols-[1.35fr_1fr]">
+            <div className="relative h-[320px] overflow-hidden md:h-[460px]">
+              <Image src="/fotos/two_cabins.jpg" alt="Las dos cabañas de Altos de Cahuil" fill sizes="(max-width: 768px) 100vw, 60vw" className="fx-zoom object-cover" />
+            </div>
+            <div className="flex flex-col justify-center gap-4 p-8 md:p-12">
+              <h3 className="font-display text-[clamp(34px,3.4vw,46px)] font-semibold leading-none">Dos cabañas, iguales</h3>
+              {cabins[0] && <CabinPrice price={cabins[0].price_per_night} className="text-[16px] text-sub" />}
+              {cabins[0] && (
+                <p className="text-[15px] leading-relaxed text-muted">
+                  Hasta {cabins[0].capacity} huéspedes cada una · {cabins[0].bedrooms_summary} · terraza privada
+                </p>
+              )}
+              <span className="fx-btn mt-2 self-start rounded-full bg-amber px-7 py-3.5 font-bold text-amber-ink">Ver disponibilidad y reservar</span>
+            </div>
+          </Link>
+        </Reveal>
       </section>
 
       {/* GALERÍA */}

@@ -6,7 +6,8 @@ import { DatePicker } from '@/components/date-picker'
 import { addDays } from '@/lib/dates'
 
 type Props = {
-  cabins: { slug: string; name: string }[]
+  /** Ya no se usa: las cabañas son iguales y se asigna una al reservar. */
+  cabins?: { slug: string; name: string }[]
   today: string
   maxGuests: number
   className?: string
@@ -15,12 +16,11 @@ type Props = {
 const labelCls = 'text-[11px] uppercase tracking-[2px] text-muted'
 const fieldCls = 'fx-field w-full rounded-md border border-transparent bg-transparent p-0 text-base text-cream'
 
-export function SearchBar({ cabins, today, maxGuests, className = '' }: Props) {
+export function SearchBar({ today, maxGuests, className = '' }: Props) {
   const router = useRouter()
   const [checkIn, setCheckIn] = useState('')
   const [checkOut, setCheckOut] = useState('')
   const [guests, setGuests] = useState('2')
-  const [cabin, setCabin] = useState('')
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -28,7 +28,7 @@ export function SearchBar({ cabins, today, maxGuests, className = '' }: Props) {
     if (checkIn) q.set('llegada', checkIn)
     if (checkOut) q.set('salida', checkOut)
     q.set('huespedes', guests)
-    router.push(cabin ? `/cabanas/${cabin}?${q}` : `/cabanas?${q}`)
+    router.push(`/cabanas?${q}`)
   }
 
   return (
@@ -61,23 +61,12 @@ export function SearchBar({ cabins, today, maxGuests, className = '' }: Props) {
           className={fieldCls}
         />
       </div>
-      <label className="flex min-w-[45%] flex-1 basis-[160px] flex-col gap-1.5 border-line px-5 py-3 md:border-r">
+      <label className="flex min-w-[45%] flex-1 basis-[160px] flex-col gap-1.5 px-5 py-3">
         <span className={labelCls}>Huéspedes</span>
         <select value={guests} onChange={(e) => setGuests(e.target.value)} className={`${fieldCls} bg-surface`}>
           {Array.from({ length: maxGuests }, (_, i) => i + 1).map((n) => (
             <option key={n} value={n}>
               {n} {n === 1 ? 'persona' : 'personas'}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex min-w-[45%] flex-1 basis-[160px] flex-col gap-1.5 px-5 py-3">
-        <span className={labelCls}>Cabaña</span>
-        <select value={cabin} onChange={(e) => setCabin(e.target.value)} className={`${fieldCls} bg-surface`}>
-          <option value="">Cualquiera</option>
-          {cabins.map((c) => (
-            <option key={c.slug} value={c.slug}>
-              {c.name}
             </option>
           ))}
         </select>
