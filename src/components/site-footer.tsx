@@ -33,7 +33,7 @@ export async function SiteFooter() {
           <p className="mt-3 text-xs uppercase tracking-[2px] text-muted/80">También estamos en</p>
           {site.listings.map((l) => (
             <a key={l.id} href={l.url} target="_blank" rel="noreferrer" className="fx-link self-start">
-              {l.name} · ★ {l.rating}
+              {l.name} · ★ {l.rating} / {l.scale}
             </a>
           ))}
         </div>

@@ -60,7 +60,7 @@ export function RatingBadges({ className = '' }: { className?: string }) {
           className="fx-ghost inline-flex items-center gap-2 rounded-full border border-cream/15 px-3.5 py-2 text-[13px] text-sub"
         >
           <IconStar size={14} className="text-amber" />
-          <strong className="font-bold text-cream">{l.rating}</strong>
+          <strong className="font-bold text-cream">{l.rating} / {l.scale}</strong>
           <span>en {l.name} · {l.reviews}</span>
         </a>
       ))}
