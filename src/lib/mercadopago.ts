@@ -39,11 +39,23 @@ export type MPOrder = {
 }
 
 /** Crea la order de Checkout Pro para una reserva pendiente y devuelve su checkout_url. */
-export async function createOrder(booking: Booking, cabinName: string, holdMinutes = 30): Promise<MPOrder> {
+/**
+ * Crea la order de pago. `extra` son las otras reservas que se pagan junto con esta
+ * (p. ej. las dos cabañas a la vez): una sola order, un ítem por cabaña.
+ */
+export async function createOrder(
+  booking: Booking,
+  cabinName: string,
+  holdMinutes = 30,
+  extra: { booking: Booking; cabinName: string }[] = [],
+): Promise<MPOrder> {
   const siteUrl = env.siteUrl()
   const back = `${siteUrl}/reserva/${booking.id}`
   const isPublicUrl = siteUrl.startsWith('https://')
-  const amount = String(Math.round(booking.total)) // CLP: entero, sin decimales
+  const all = [{ booking, cabinName }, ...extra]
+  const amount = String(all.reduce((n, x) => n + Math.round(x.booking.total), 0)) // CLP: entero, sin decimales
+  const codes = all.map((x) => x.booking.code).join(' + ')
+  const names = all.map((x) => x.cabinName).join(' y ')
 
   return mp<MPOrder>('/v1/orders', {
     method: 'POST',
@@ -55,22 +67,20 @@ export async function createOrder(booking: Booking, cabinName: string, holdMinut
       total_amount: amount,
       external_reference: booking.id,
       expiration_time: `PT${holdMinutes}M`,
-      description: `Reserva ${booking.code} · ${cabinName}`,
+      description: `Reserva ${codes} · ${names}`,
       payer: {
         email: booking.guest_email,
         first_name: booking.guest_first_name,
         last_name: booking.guest_last_name,
       },
-      items: [
-        {
-          external_code: booking.code,
-          title: `${cabinName} · ${booking.nights} ${booking.nights === 1 ? 'noche' : 'noches'} (${booking.check_in} → ${booking.check_out})`,
-          description: `Reserva ${booking.code} en Altos de Cahuil`,
-          category_id: 'travels',
-          quantity: 1,
-          unit_price: amount,
-        },
-      ],
+      items: all.map(({ booking: x, cabinName: name }) => ({
+        external_code: x.code,
+        title: `${name} · ${x.nights} ${x.nights === 1 ? 'noche' : 'noches'} (${x.check_in} → ${x.check_out})`,
+        description: `Reserva ${x.code} en Altos de Cahuil`,
+        category_id: 'travels',
+        quantity: 1,
+        unit_price: String(Math.round(x.total)),
+      })),
       config: {
         statement_descriptor: 'ALTOS CAHUIL',
         online: {

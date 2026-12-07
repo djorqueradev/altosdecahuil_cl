@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
+import Link from 'next/link'
 import { BookingWidget } from '@/components/booking-widget'
 import { AmenityIcon } from '@/components/icons'
 import { RatingBadges } from '@/components/listings'
@@ -7,7 +8,7 @@ import { Reveal } from '@/components/reveal'
 import { SiteHeader } from '@/components/site-header'
 import { getBusyRanges, getCabin, getCabins, getRates } from '@/lib/data'
 import { addMonths, isISODate, todayInChile } from '@/lib/dates'
-import { getSettings, orConsult, whatsappHref } from '@/lib/settings'
+import { getSettings, orConsult } from '@/lib/settings'
 import { checkInText } from '@/lib/settings-format'
 
 export const dynamic = 'force-dynamic'
@@ -31,6 +32,8 @@ export default async function ReservePage(props: PageProps<'/cabanas'>) {
   const llegada = typeof sp.llegada === 'string' && isISODate(sp.llegada) ? sp.llegada : undefined
   const salida = typeof sp.salida === 'string' && isISODate(sp.salida) ? sp.salida : undefined
   const huespedes = typeof sp.huespedes === 'string' ? Number(sp.huespedes) || undefined : undefined
+  const dos = sp.cabanas === '2'
+  const bothHref = `/cabanas?${new URLSearchParams({ ...(llegada ? { llegada } : {}), ...(salida ? { salida } : {}), ...(huespedes ? { huespedes: String(huespedes) } : {}), cabanas: '2' })}#disponibilidad`
 
   const photos = [...new Set(['/fotos/two_cabins.jpg', ...cabins.flatMap((c) => (c.gallery.length ? c.gallery : [c.cover_image]))])]
   const [hero, ...rest] = photos
@@ -67,6 +70,8 @@ export default async function ReservePage(props: PageProps<'/cabanas'>) {
 
         <div className="mt-16">
           <BookingWidget
+            key={dos ? 'dos' : 'una'}
+            initialCount={dos ? 2 : 1}
             rates={rates}
             cabin={{
               id: main.id,
@@ -87,11 +92,15 @@ export default async function ReservePage(props: PageProps<'/cabanas'>) {
                 <Reveal as="section">
                   <h2 className="mb-4 font-display text-[42px] font-medium">Sobre las cabañas</h2>
                   <p className="max-w-[680px] whitespace-pre-line text-[17px] leading-[1.75] text-sub">{main.description}</p>
-                  <p className="mt-5 max-w-[680px] rounded-xl border border-line bg-surface px-5 py-4 text-[15px] leading-relaxed text-sub">
-                    Las {count === 2 ? 'dos' : count} cabañas son independientes e iguales en todo, así que no tienes que elegir: te asignamos una al confirmar.
-                    ¿Vienen más de {main.capacity}? Reserva una y luego la otra, o{' '}
-                    <a href={whatsappHref(settings, 'Hola, queremos reservar las dos cabañas')} target="_blank" rel="noreferrer" className="fx-link text-amber">escríbenos por WhatsApp</a>.
-                  </p>
+                  <div className="mt-5 flex max-w-[680px] flex-col gap-4 rounded-xl border border-line bg-surface px-5 py-4 text-[15px] leading-relaxed text-sub sm:flex-row sm:items-center sm:justify-between">
+                    <p>
+                      Las {count === 2 ? 'dos' : count} cabañas son independientes e iguales en todo, así que no tienes que elegir: te asignamos una al confirmar.
+                      ¿Vienen más de {main.capacity}? Reserva las dos, hasta {main.capacity * count} personas.
+                    </p>
+                    <Link href={bothHref} className="fx-btn flex min-h-12 shrink-0 items-center justify-center rounded-full bg-amber px-6 font-bold text-amber-ink">
+                      Reservar las dos cabañas
+                    </Link>
+                  </div>
                 </Reveal>
                 {main.amenities.length > 0 && (
                   <Reveal as="section">

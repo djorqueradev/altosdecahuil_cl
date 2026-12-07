@@ -39,6 +39,8 @@ type Props = {
   initialCheckIn?: string
   initialCheckOut?: string
   initialGuests?: number
+  /** Modo automático: empezar con "las dos cabañas" seleccionado. */
+  initialCount?: number
   before?: React.ReactNode
   after?: React.ReactNode
 }
@@ -51,11 +53,16 @@ function rangeFree(from: string, to: string, busy: Range[]) {
   return true
 }
 
-export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], initialCheckIn, initialCheckOut, initialGuests, before, after }: Props) {
+export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], initialCheckIn, initialCheckOut, initialGuests, initialCount, before, after }: Props) {
   const auto = !!busySets
   const sets = busySets ?? [busy]
-  const nightBusy = (d: string) => sets.every((s) => nightIsBusy(d, s))
-  const free = (from: string, to: string) => sets.some((s) => rangeFree(from, to, s))
+  const canBoth = auto && sets.length >= 2
+  const [count, setCount] = useState(canBoth && initialCount === 2 ? 2 : 1)
+  const both = count === 2
+  // Una cabaña: sirve si alguna está libre. Las dos: tienen que estar libres todas.
+  const nightBusy = (d: string) => (both ? sets.some((s) => nightIsBusy(d, s)) : sets.every((s) => nightIsBusy(d, s)))
+  const free = (from: string, to: string) => (both ? sets.every((s) => rangeFree(from, to, s)) : sets.some((s) => rangeFree(from, to, s)))
+  const maxGuests = cabin.capacity * (both ? sets.length : 1)
   const cabinsLeft = (from: string, to: string) => sets.filter((s) => rangeFree(from, to, s)).length
 
   const validInitial =
@@ -67,7 +74,7 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
 
   const [checkIn, setCheckIn] = useState<string | null>(validInitial ? initialCheckIn! : null)
   const [checkOut, setCheckOut] = useState<string | null>(validInitial ? initialCheckOut! : null)
-  const [guests, setGuests] = useState(Math.min(Math.max(initialGuests || 2, 1), cabin.capacity))
+  const [guests, setGuests] = useState(Math.min(Math.max(initialGuests || 2, 1), cabin.capacity * (canBoth && initialCount === 2 ? sets.length : 1)))
   const [offset, setOffset] = useState(() =>
     validInitial ? Math.max(0, diffMonths(today, initialCheckIn!)) : 0,
   )
@@ -77,10 +84,11 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
   )
 
   const nights = checkIn && checkOut ? diffDays(checkIn, checkOut) : 0
-  const left = auto && checkIn && checkOut ? cabinsLeft(checkIn, checkOut) : 0
+  const left = auto && !both && checkIn && checkOut ? cabinsLeft(checkIn, checkOut) : 0
   const q = checkIn && checkOut ? quote(cabin, checkIn, checkOut, rates) : null
-  const subtotal = q?.subtotal ?? 0
-  const total = q?.total ?? 0
+  const mult = both ? sets.length : 1
+  const subtotal = (q?.subtotal ?? 0) * mult
+  const total = (q?.total ?? 0) * mult
   const priceSet = q ? !q.unpriced : cabin.price_per_night > 0 || rates.length > 0
   const fromPrice = Math.min(...[cabin.price_per_night, ...rates.map((r) => r.price_per_night)].filter((p) => p > 0))
 
@@ -134,14 +142,40 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
 
   const reserveHref =
     checkIn && checkOut
-      ? `/reservar?${new URLSearchParams({ cabana: auto ? 'auto' : cabin.slug, llegada: checkIn, salida: checkOut, huespedes: String(guests) })}`
+      ? `/reservar?${new URLSearchParams({ cabana: both ? 'both' : auto ? 'auto' : cabin.slug, llegada: checkIn, salida: checkOut, huespedes: String(guests) })}`
       : null
 
   return (
     <div className="flex flex-wrap items-start gap-16">
       <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-14">
       {before}
-      <section aria-labelledby="disp-title">
+      <section aria-labelledby="disp-title" id="disponibilidad" className="scroll-mt-8">
+        {canBoth && (
+          <div role="radiogroup" aria-label="¿Cuántas cabañas?" className="mb-6 inline-flex rounded-full border border-cream/20 bg-surface p-1">
+            {[
+              { n: 1, label: 'Una cabaña', sub: `hasta ${cabin.capacity} personas` },
+              { n: 2, label: 'Las dos cabañas', sub: `hasta ${cabin.capacity * sets.length} personas` },
+            ].map((o) => (
+              <button
+                key={o.n}
+                type="button"
+                role="radio"
+                aria-checked={count === o.n}
+                onClick={() => {
+                  setCount(o.n)
+                  setCheckIn(null)
+                  setCheckOut(null)
+                  setMessage(null)
+                  if (o.n === 1) setGuests((g) => Math.min(g, cabin.capacity))
+                }}
+                className={`flex min-h-11 flex-col items-center justify-center rounded-full px-5 py-1.5 text-sm font-semibold leading-tight transition-colors ${count === o.n ? 'bg-amber text-amber-ink' : 'text-sub hover:text-cream'}`}
+              >
+                {o.label}
+                <span className={`text-[11px] font-normal ${count === o.n ? 'text-amber-ink/80' : 'text-muted'}`}>{o.sub}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <h2 id="disp-title" className="font-display text-[42px] font-medium">Disponibilidad</h2>
           <div className="flex gap-2">
@@ -218,14 +252,14 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
 
       {/* Tarjeta de reserva: flota abajo en celular */}
       <aside
-        aria-label={auto ? 'Reservar una cabaña' : `Reservar ${cabin.name}`}
+        aria-label={both ? 'Reservar las dos cabañas' : auto ? 'Reservar una cabaña' : `Reservar ${cabin.name}`}
         className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 p-4 backdrop-blur md:sticky md:top-8 md:z-auto md:min-w-0 md:flex-[1_1_360px] md:rounded-2xl md:border md:p-7"
       >
         <div className="hidden md:block">
           {priceSet ? (
             <p className="text-[15px] text-sub">
               {fromPrice !== cabin.price_per_night && 'desde '}
-              <strong className="font-display text-[40px] font-semibold text-cream">{formatCLP(Number.isFinite(fromPrice) ? fromPrice : cabin.price_per_night)}</strong> / noche
+              <strong className="font-display text-[40px] font-semibold text-cream">{formatCLP(Number.isFinite(fromPrice) ? fromPrice : cabin.price_per_night)}</strong> / noche{both && " por cabaña"}
             </p>
           ) : (
             <p className="text-[15px] text-sub">Precio por confirmar</p>
@@ -242,7 +276,7 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
             <label className="col-span-2 flex flex-col gap-1 border-t border-cream/20 px-3.5 py-3">
               <span className="text-[11px] uppercase tracking-[2px] text-muted">Huéspedes</span>
               <select value={guests} onChange={(e) => setGuests(Number(e.target.value))} className="fx-field bg-surface p-0 text-base text-cream">
-                {Array.from({ length: cabin.capacity }, (_, i) => i + 1).map((n) => (
+                {Array.from({ length: maxGuests }, (_, i) => i + 1).map((n) => (
                   <option key={n} value={n}>{n} {n === 1 ? 'persona' : 'personas'}</option>
                 ))}
               </select>
@@ -281,13 +315,14 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
           <div className="fx-up mt-5 hidden flex-col gap-2.5 text-[15px] text-sub md:flex">
             <div className="flex justify-between">
               <span>
+                {both && `${mult} cabañas · `}
                 {nights} {nights === 1 ? 'noche' : 'noches'}
-                {checkIn && subtotal !== nightPrice(cabin, checkIn, rates) * nights ? ' (precio según temporada)' : ` × ${formatCLP(nightPrice(cabin, checkIn!, rates))}`}
+                {checkIn && subtotal !== nightPrice(cabin, checkIn, rates) * nights * mult ? ' (precio según temporada)' : ` × ${formatCLP(nightPrice(cabin, checkIn!, rates))}`}
               </span>
               <span>{formatCLP(subtotal)}</span>
             </div>
             {cabin.cleaning_fee > 0 && (
-              <div className="flex justify-between"><span>Limpieza</span><span>{formatCLP(cabin.cleaning_fee)}</span></div>
+              <div className="flex justify-between"><span>Limpieza</span><span>{formatCLP(cabin.cleaning_fee * mult)}</span></div>
             )}
             <div className="flex justify-between border-t border-line pt-3 text-[17px] font-bold text-cream"><span>Total</span><span>{formatCLP(total)}</span></div>
           </div>

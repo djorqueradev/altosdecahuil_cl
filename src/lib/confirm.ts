@@ -21,9 +21,18 @@ export async function processOrder(orderId: string, preloaded?: MPOrder): Promis
 
   if (!orderIsPaid(order) || b.status === 'confirmed') return b
 
+  // ¿Se pagaron otras reservas en la misma order? (las dos cabañas a la vez)
+  const { data: sib } = await db
+    .from('bookings')
+    .select('*, cabins(name)')
+    .eq('mp_order_id', order.id)
+    .neq('id', b.id)
+  const siblings = (sib ?? []) as (Booking & { cabins: { name: string } | null })[]
+  const groupTotal = b.total + siblings.reduce((n, x) => n + x.total, 0)
+
   const paymentId = order.transactions?.payments?.[0]?.id ?? order.id
   const paid = Math.round(Number(order.total_paid_amount ?? order.total_amount))
-  if ((order.currency && order.currency !== 'CLP') || paid < b.total) {
+  if ((order.currency && order.currency !== 'CLP') || paid < groupTotal) {
     await db
       .from('bookings')
       .update({ mp_payment_id: paymentId, admin_alert: `Monto pagado (${paid} ${order.currency ?? ''}) no coincide con el total` })
@@ -38,7 +47,7 @@ export async function processOrder(orderId: string, preloaded?: MPOrder): Promis
       status: 'confirmed',
       mp_order_id: order.id,
       mp_payment_id: paymentId,
-      amount_paid: paid,
+      amount_paid: siblings.length ? b.total : paid,
       payment_method: 'mercadopago',
       paid_at: new Date().toISOString(),
       expires_at: null,
@@ -58,6 +67,31 @@ export async function processOrder(orderId: string, preloaded?: MPOrder): Promis
   }
   if (updated) {
     await sendBookingConfirmed(updated as Booking, cabinName).catch((e) => console.error(e))
+    for (const x of siblings) {
+      if (x.status === 'confirmed') continue
+      const { data: up, error: e2 } = await db
+        .from('bookings')
+        .update({
+          status: 'confirmed',
+          mp_payment_id: paymentId,
+          amount_paid: x.total,
+          payment_method: 'mercadopago',
+          paid_at: new Date().toISOString(),
+          expires_at: null,
+          admin_alert: null,
+        })
+        .eq('id', x.id)
+        .in('status', ['pending', 'expired', 'cancelled'])
+        .select('*')
+        .maybeSingle()
+      if (e2) {
+        const alert = `Pago aprobado (junto con ${b.code}) pero las fechas de esta cabaña ya están ocupadas: contactar al huésped y reembolsar esta parte.`
+        await db.from('bookings').update({ mp_payment_id: paymentId, admin_alert: alert }).eq('id', x.id)
+        await sendOwnerAlert(`URGENTE: reserva ${x.code} pagada sin fechas`, alert, x).catch(() => null)
+      } else if (up) {
+        await sendBookingConfirmed(up as Booking, x.cabins?.name ?? 'Cabaña').catch((e) => console.error(e))
+      }
+    }
     return updated as Booking
   }
   return b

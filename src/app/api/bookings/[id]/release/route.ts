@@ -25,6 +25,9 @@ export async function POST(_req: Request, ctx: RouteContext<'/api/bookings/[id]/
       if (inFlight) return NextResponse.json({ pending: true })
     }
   }
-  await db.from('bookings').update({ expires_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending')
+  const now = new Date().toISOString()
+  await db.from('bookings').update({ expires_at: now }).eq('id', id).eq('status', 'pending')
+  // Si era de las dos cabañas a la vez, soltamos también la otra.
+  if (b.mp_order_id) await db.from('bookings').update({ expires_at: now }).eq('mp_order_id', b.mp_order_id).eq('status', 'pending')
   return NextResponse.json({ released: true })
 }

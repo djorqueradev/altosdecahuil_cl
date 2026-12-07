@@ -44,10 +44,12 @@ export async function cancelByGuestAction(id: string) {
   let refundOk = true
   let refundError = ''
   if (q.refund > 0 && q.automatic) {
+    // Si esta reserva se pagó junto con otra (las dos cabañas), solo devolvemos su parte.
+    const { count: shared } = await db.from('bookings').select('id', { count: 'exact', head: true }).eq('mp_order_id', b!.mp_order_id!).neq('id', b!.id)
     try {
       await refundOrder(b!.mp_order_id!, {
         paymentId: b!.mp_payment_id!,
-        amount: q.refund >= b!.amount_paid ? undefined : q.refund,
+        amount: q.refund >= b!.amount_paid && !shared ? undefined : q.refund,
         key: `cancel-${b!.id}`,
       })
     } catch (e) {

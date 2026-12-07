@@ -58,6 +58,58 @@ export async function POST(req: Request) {
     .lt('check_in', b.checkOut)
     .gt('check_out', b.checkIn)
 
+  const rpc = (slug: string, guests: number) =>
+    db.rpc('create_direct_booking', {
+      p_cabin_slug: slug,
+      p_check_in: b.checkIn,
+      p_check_out: b.checkOut,
+      p_guests: guests,
+      p_first_name: b.firstName,
+      p_last_name: b.lastName,
+      p_email: b.email,
+      p_phone: b.phone,
+      p_document: b.document ?? '',
+      p_arrival_window: b.arrivalWindow ?? '',
+      p_notes: b.notes ?? '',
+      p_hold_minutes: 30,
+    })
+
+  // Las dos cabañas a la vez (grupos): una reserva por cabaña, pagadas en una sola order.
+  if (b.cabin === 'both') {
+    const all = await getCabins()
+    const cap = all.reduce((n, c) => n + c.capacity, 0)
+    if (all.length < 2) return NextResponse.json({ error: ERRORS.CABIN_NOT_FOUND }, { status: 404 })
+    if (b.guests > cap) return NextResponse.json({ error: `Entre las dos cabañas reciben hasta ${cap} personas.` }, { status: 400 })
+    await Promise.race([Promise.all(all.map((c) => syncChannels(c.id).catch(() => null))), new Promise((r) => setTimeout(r, 6000))])
+    // Reparte a los huéspedes entre las cabañas.
+    let left = b.guests
+    const made: { booking: Booking; cabinName: string }[] = []
+    for (const [i, c] of all.entries()) {
+      const g = i === all.length - 1 ? left : Math.min(c.capacity, Math.max(1, Math.ceil(left / (all.length - i))))
+      left -= g
+      const r = await rpc(c.slug, Math.max(1, g))
+      if (r.error) {
+        if (made.length) await db.from('bookings').update({ status: 'cancelled', expires_at: null }).in('id', made.map((m) => m.booking.id))
+        const msg = r.error.message.startsWith('NOT_AVAILABLE') ? 'Lo sentimos, para esas fechas ya no están libres las dos cabañas. Elige otras o reserva una.' : friendly(r.error.message)
+        return NextResponse.json({ error: msg }, { status: r.error.message.startsWith('NOT_AVAILABLE') ? 409 : 400 })
+      }
+      made.push({ booking: r.data as Booking, cabinName: c.name })
+    }
+    const ids = made.map((m) => m.booking.id)
+    try {
+      const settings = await getSettings()
+      const [first, ...extra] = made
+      const order = await createOrder(first.booking, first.cabinName, settings.payment_hold_minutes, extra)
+      if (!order.checkout_url) throw new Error('Mercado Pago no devolvió checkout_url')
+      await db.from('bookings').update({ mp_order_id: order.id }).in('id', ids)
+      return NextResponse.json({ bookingId: first.booking.id, checkoutUrl: order.checkout_url })
+    } catch (e) {
+      console.error(e)
+      await db.from('bookings').update({ status: 'cancelled', admin_alert: 'No se pudo crear el pago en Mercado Pago' }).in('id', ids)
+      return NextResponse.json({ error: 'No pudimos conectar con Mercado Pago. Inténtalo en unos minutos.' }, { status: 502 })
+    }
+  }
+
   // Cabañas a probar: la pedida, o todas (las más "ajustadas" primero, para no dejar huecos sueltos).
   let candidates = []
   if (b.cabin === 'auto') {
@@ -88,20 +140,7 @@ export async function POST(req: Request) {
   let cabin = candidates[0]
   for (const c of candidates) {
     cabin = c
-    const r = await db.rpc('create_direct_booking', {
-      p_cabin_slug: c.slug,
-      p_check_in: b.checkIn,
-      p_check_out: b.checkOut,
-      p_guests: b.guests,
-      p_first_name: b.firstName,
-      p_last_name: b.lastName,
-      p_email: b.email,
-      p_phone: b.phone,
-      p_document: b.document ?? '',
-      p_arrival_window: b.arrivalWindow ?? '',
-      p_notes: b.notes ?? '',
-      p_hold_minutes: 30,
-    })
+    const r = await rpc(c.slug, b.guests)
     data = r.data
     error = r.error
     if (!error || !error.message.startsWith('NOT_AVAILABLE')) break

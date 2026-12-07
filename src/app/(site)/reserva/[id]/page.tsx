@@ -58,9 +58,22 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
   // Pago rechazado o abandonado: liberamos las fechas al tiro para que pueda reintentar
   // (la reserva queda pendiente y vencida; la limpieza normal manda los correos de "pago no completado").
   if (booking.status === 'pending' && !waiting && booking.expires_at && new Date(booking.expires_at) > new Date()) {
-    await supabaseAdmin().from('bookings').update({ expires_at: new Date().toISOString() }).eq('id', booking.id).eq('status', 'pending')
+    const now = new Date().toISOString()
+    await supabaseAdmin().from('bookings').update({ expires_at: now }).eq('id', booking.id).eq('status', 'pending')
+    if (booking.mp_order_id) await supabaseAdmin().from('bookings').update({ expires_at: now }).eq('mp_order_id', booking.mp_order_id).eq('status', 'pending')
   }
-  const retryHref = `/cabanas/${booking.cabins.slug}?llegada=${booking.check_in}&salida=${booking.check_out}&huespedes=${booking.guests}`
+
+  // Las dos cabañas pagadas juntas: mostramos el grupo completo.
+  const { data: sibData } = booking.mp_order_id
+    ? await supabaseAdmin().from('bookings').select('code, total, guests, cabins(name)').eq('mp_order_id', booking.mp_order_id).neq('id', booking.id)
+    : { data: [] }
+  const siblings = (sibData ?? []) as unknown as { code: string; total: number; guests: number; cabins: { name: string } | null }[]
+  const group = siblings.length > 0
+  const cabinLabel = group ? [booking.cabins.name, ...siblings.map((x) => x.cabins?.name ?? 'Cabaña')].join(' y ') : booking.cabins.name
+  const codeLabel = group ? [booking.code, ...siblings.map((x) => x.code)].join(' · ') : booking.code
+  const totalAll = booking.total + siblings.reduce((n, x) => n + x.total, 0)
+  const guestsAll = booking.guests + siblings.reduce((n, x) => n + x.guests, 0)
+  const retryHref = `/cabanas?${new URLSearchParams({ llegada: booking.check_in, salida: booking.check_out, huespedes: String(guestsAll), ...(group ? { cabanas: '2' } : {}) })}`
 
   return (
     <main className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden px-5 py-20">
@@ -92,15 +105,15 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
         </div>
 
         <div className="grid w-full grid-cols-2 gap-4 rounded-[14px] bg-ink p-5 text-left">
-          <div><p className="text-[11px] uppercase tracking-[2px] text-muted">Código</p><p className="mt-1 text-[17px] font-bold text-amber">{booking.code}</p></div>
-          <div><p className="text-[11px] uppercase tracking-[2px] text-muted">Cabaña</p><p className="mt-1 text-[17px] font-semibold">{booking.cabins.name}</p></div>
+          <div><p className="text-[11px] uppercase tracking-[2px] text-muted">{group ? 'Códigos' : 'Código'}</p><p className="mt-1 text-[17px] font-bold text-amber">{codeLabel}</p></div>
+          <div><p className="text-[11px] uppercase tracking-[2px] text-muted">{group ? 'Cabañas' : 'Cabaña'}</p><p className="mt-1 text-[17px] font-semibold">{cabinLabel}</p></div>
           <div><p className="text-[11px] uppercase tracking-[2px] text-muted">Fechas</p><p className="mt-1 text-[17px] font-semibold">{formatDateShort(booking.check_in)} → {formatDateShort(booking.check_out)}</p></div>
-          <div><p className="text-[11px] uppercase tracking-[2px] text-muted">{confirmed ? 'Pagado' : 'Total'}</p><p className="mt-1 text-[17px] font-semibold">{formatCLP(booking.total)}</p></div>
+          <div><p className="text-[11px] uppercase tracking-[2px] text-muted">{confirmed ? 'Pagado' : 'Total'}</p><p className="mt-1 text-[17px] font-semibold">{formatCLP(totalAll)}</p></div>
         </div>
 
         {confirmed && (
           <ul className="flex w-full flex-col gap-3.5 text-left text-[15px] text-sub">
-            <li className="flex items-start gap-3"><IconMail size={20} className="mt-0.5 shrink-0 text-amber" />Revisa tu correo: ahí tienes el detalle de la reserva.</li>
+            <li className="flex items-start gap-3"><IconMail size={20} className="mt-0.5 shrink-0 text-amber" />{group ? 'Revisa tu correo: te enviamos una confirmación por cada cabaña.' : 'Revisa tu correo: ahí tienes el detalle de la reserva.'}</li>
             <li className="flex items-start gap-3"><IconChat size={20} className="mt-0.5 shrink-0 text-amber" />Antes de tu llegada te escribimos por WhatsApp con las indicaciones y el check-in.</li>
           </ul>
         )}

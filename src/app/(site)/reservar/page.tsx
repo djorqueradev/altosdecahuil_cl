@@ -17,14 +17,27 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
   const slug = typeof sp.cabana === 'string' ? sp.cabana : ''
   const llegada = typeof sp.llegada === 'string' ? sp.llegada : ''
   const salida = typeof sp.salida === 'string' ? sp.salida : ''
-  const auto = slug === 'auto'
+  const both = slug === 'both'
+  const auto = slug === 'auto' || both
   const today = todayInChile()
   const validDates = isISODate(llegada) && isISODate(salida) && llegada >= today && salida > llegada
-  const back = (s: string) => `/cabanas${s ? `/${s}` : ''}${validDates ? `?llegada=${llegada}&salida=${salida}&huespedes=${sp.huespedes ?? 2}` : ''}`
+  const back = (s: string) => `/cabanas${s ? `/${s}` : ''}${validDates ? `?llegada=${llegada}&salida=${salida}&huespedes=${sp.huespedes ?? 2}${both ? '&cabanas=2' : ''}` : ''}`
 
-  // Modo "te asignamos una": buscamos la primera cabaña libre para mostrar precio y resumen.
+  // Las dos cabañas: tienen que estar libres todas; el precio es la suma.
+  let extraQuotes: Awaited<ReturnType<typeof getQuote>>[] = []
+  let capacityAll = 0
   let cabin = null
-  if (auto) {
+  if (both) {
+    if (!validDates) redirect('/cabanas?cabanas=2')
+    const all = await getCabins()
+    const frees = await Promise.all(all.map((c) => isRangeFree(c.id, llegada, salida)))
+    if (all.length < 2 || frees.some((f) => !f)) redirect(back(''))
+    cabin = await getCabin(all[0].slug)
+    extraQuotes = await Promise.all(all.slice(1).map((c) => getQuote(c.id, llegada, salida)))
+    capacityAll = all.reduce((n, c) => n + c.capacity, 0)
+    if (!cabin) redirect('/cabanas')
+  } else if (auto) {
+    // Modo "te asignamos una": buscamos la primera cabaña libre para mostrar precio y resumen.
     if (!validDates) redirect('/cabanas')
     for (const c of await getCabins()) {
       if (await isRangeFree(c.id, llegada, salida)) {
@@ -39,14 +52,16 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
     if (!validDates) redirect(`/cabanas/${cabin.slug}`)
   }
 
-  const guests = Math.min(Math.max(Number(sp.huespedes) || 2, 1), cabin.capacity)
+  const guests = Math.min(Math.max(Number(sp.huespedes) || 2, 1), both ? capacityAll : cabin.capacity)
   const nights = diffDays(llegada, salida)
   const [free, q] = await Promise.all([isRangeFree(cabin.id, llegada, salida), getQuote(cabin.id, llegada, salida)])
-  if (!free || nights < q.min_nights || q.has_unpriced) {
+  if (!free || nights < q.min_nights || q.has_unpriced || extraQuotes.some((x) => x.has_unpriced || nights < x.min_nights)) {
     redirect(auto ? back('') : `/cabanas/${cabin.slug}?llegada=${llegada}&salida=${salida}&huespedes=${guests}`)
   }
-  const subtotal = q.subtotal
-  const total = q.total
+  const subtotal = q.subtotal + extraQuotes.reduce((n, x) => n + x.subtotal, 0)
+  const total = q.total + extraQuotes.reduce((n, x) => n + x.total, 0)
+  const cleaning = q.cleaning_fee + extraQuotes.reduce((n, x) => n + x.cleaning_fee, 0)
+  const units = 1 + extraQuotes.length
 
   return (
     <>
@@ -78,7 +93,7 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
             ← Volver a las fechas
           </Link>
           <h1 className="mb-10 mt-3.5 font-display text-[clamp(40px,4.4vw,60px)] font-medium leading-none">Completa tu reserva</h1>
-          <CheckoutForm cabinSlug={auto ? 'auto' : cabin.slug} checkIn={llegada} checkOut={salida} guests={guests} total={total} />
+          <CheckoutForm cabinSlug={both ? 'both' : auto ? 'auto' : cabin.slug} checkIn={llegada} checkOut={salida} guests={guests} total={total} />
         </div>
 
         <aside aria-label="Resumen de la reserva" className="fx-up fx-d2 min-w-0 flex-[1_1_360px] overflow-hidden rounded-2xl bg-surface md:sticky md:top-8">
@@ -87,8 +102,12 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
           </div>
           <div className="flex flex-col gap-4 p-6">
             <div>
-              <p className="font-display text-[32px] font-semibold">{auto ? 'Una cabaña' : cabin.name}</p>
-              {auto && <p className="mt-1 text-sm text-sub">Las dos son iguales: te asignamos una al confirmar y te contamos cuál en el correo.</p>}
+              <p className="font-display text-[32px] font-semibold">{both ? 'Las dos cabañas' : auto ? 'Una cabaña' : cabin.name}</p>
+              {both ? (
+                <p className="mt-1 text-sm text-sub">Reservas las dos cabañas para las mismas fechas, en un solo pago.</p>
+              ) : auto ? (
+                <p className="mt-1 text-sm text-sub">Las dos son iguales: te asignamos una al confirmar y te contamos cuál en el correo.</p>
+              ) : null}
               <p className="mt-1 text-sm text-muted">{site.address}, {site.locality}</p>
             </div>
             <dl className="grid grid-cols-2 gap-3.5 border-y border-line py-4">
@@ -105,8 +124,8 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
               ))}
             </dl>
             <div className="flex flex-col gap-2.5 text-[15px] text-sub">
-              <div className="flex justify-between"><span>{nights} {nights === 1 ? 'noche' : 'noches'}{subtotal === cabin.price_per_night * nights ? ` × ${formatCLP(cabin.price_per_night)}` : ''}</span><span>{formatCLP(subtotal)}</span></div>
-              {q.cleaning_fee > 0 && <div className="flex justify-between"><span>Limpieza</span><span>{formatCLP(q.cleaning_fee)}</span></div>}
+              <div className="flex justify-between"><span>{units > 1 && `${units} cabañas · `}{nights} {nights === 1 ? 'noche' : 'noches'}{subtotal === cabin.price_per_night * nights * units ? ` × ${formatCLP(cabin.price_per_night)}` : ''}</span><span>{formatCLP(subtotal)}</span></div>
+              {cleaning > 0 && <div className="flex justify-between"><span>Limpieza</span><span>{formatCLP(cleaning)}</span></div>}
               <div className="flex justify-between border-t border-line pt-2.5 text-lg font-bold text-cream"><span>Total (CLP)</span><span>{formatCLP(total)}</span></div>
             </div>
           </div>
