@@ -78,6 +78,13 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
   const [checkIn, setCheckIn] = useState<string | null>(validInitial ? initialCheckIn! : null)
   const [checkOut, setCheckOut] = useState<string | null>(validInitial ? initialCheckOut! : null)
   const [party, setParty] = useState<Party>(initialParty ?? { adults: 2, children: 0, pets: 0 })
+  // Aviso "primero elige tus fechas" (si toca huéspedes o Reservar sin haber elegido fechas).
+  const [nudge, setNudge] = useState(false)
+  const needDates = !checkIn || !checkOut
+  const onParty = (p: Party) => {
+    setParty(p)
+    if (needDates) setNudge(true)
+  }
   const [offset, setOffset] = useState(() =>
     validInitial ? Math.max(0, diffMonths(today, initialCheckIn!)) : 0,
   )
@@ -282,7 +289,7 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
           ) : (
             <p className="text-[15px] text-sub">Precio por confirmar</p>
           )}
-          <div className="mt-5 grid grid-cols-2 overflow-hidden rounded-xl border border-cream/20">
+          <div className={`mt-5 grid grid-cols-2 overflow-hidden rounded-xl border transition-colors ${nudge && needDates ? 'border-amber' : 'border-cream/20'}`}>
             <button type="button" onClick={toCalendar} className="flex flex-col gap-1 border-r border-cream/20 px-3.5 py-3 text-left">
               <span className="text-[11px] uppercase tracking-[2px] text-muted">Llegada</span>
               <span className={`flex items-center justify-between gap-1.5 whitespace-nowrap text-[15px] ${checkIn ? 'text-cream' : 'text-sand'}`}>
@@ -299,9 +306,15 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
             </button>
             <div className="col-span-2 flex flex-col gap-1 border-t border-cream/20 px-3.5 py-3">
               <span aria-hidden="true" className="text-[11px] uppercase tracking-[2px] text-muted">Huéspedes</span>
-              <GuestPicker variant="expand" aria-label="Huéspedes" value={party} onChange={setParty} maxPeople={maxGuests} maxPets={maxPets} className="rounded-md p-0 text-base text-cream focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber" />
+              <GuestPicker variant="expand" aria-label="Huéspedes" value={party} onChange={onParty} maxPeople={maxGuests} maxPets={maxPets} className="rounded-md p-0 text-base text-cream focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber" />
             </div>
           </div>
+          {nudge && needDates && (
+            <p role="status" className="fx-up mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber/40 bg-amber/10 px-3.5 py-2.5 text-[14px] text-amber-light">
+              {checkIn ? 'Ahora elige la fecha de salida.' : 'Primero elige tus fechas.'}
+              <button type="button" onClick={toCalendar} className="font-semibold text-amber underline underline-offset-4">Ir al calendario</button>
+            </p>
+          )}
         </div>
 
         {auto && left > 0 && (
@@ -326,6 +339,17 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
             <Link href={reserveHref} className="fx-btn flex min-h-[52px] items-center justify-center rounded-full bg-amber px-7 font-bold text-amber-ink md:w-full md:rounded-xl">
               Reservar
             </Link>
+          ) : needDates ? (
+            <button
+              type="button"
+              onClick={() => {
+                setNudge(true)
+                toCalendar()
+              }}
+              className="fx-btn flex min-h-[52px] items-center justify-center rounded-full bg-amber px-7 font-bold text-amber-ink md:w-full md:rounded-xl"
+            >
+              Elige tus fechas
+            </button>
           ) : (
             <button type="button" disabled className="fx-btn flex min-h-[52px] items-center justify-center rounded-full bg-amber px-7 font-bold text-amber-ink md:w-full md:rounded-xl">
               {priceSet ? 'Reservar' : 'Pronto disponible'}

@@ -57,7 +57,7 @@ export function GuestPicker(props: Props) {
   const pop = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!open) return
+    if (!open || variant !== 'popover') return
     const place = () => {
       const r = btn.current?.getBoundingClientRect()
       if (!r) return
@@ -88,7 +88,7 @@ export function GuestPicker(props: Props) {
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
     }
-  }, [open])
+  }, [open, variant])
 
   if (variant === 'inline') return <div className={className}><GuestRows {...props} /></div>
 
