@@ -109,3 +109,10 @@ export const nightsText = (n: number) => `${n} ${n === 1 ? 'noche' : 'noches'}`
 
 /** Fecha de salida mínima para pedir un cambio de fechas. */
 export const minCheckOut = (checkIn: string) => addDays(checkIn, 1)
+
+/** Por qué no corresponde (o corresponde poco) reembolso, en palabras para el huésped. */
+export function noRefundReason(nights: number, phase: CancelPhase): string {
+  if (nights >= LONG_STAY) return 'en estadías de 28 noches o más los primeros 30 días no son reembolsables'
+  if (phase === 'during') return 'cancelaste durante tu estadía, y en ese caso se cobran las noches usadas más una noche adicional'
+  return 'cancelaste con menos de 24 horas antes del check-in, y en ese caso se cobra la primera noche'
+}

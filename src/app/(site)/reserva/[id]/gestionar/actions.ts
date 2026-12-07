@@ -1,7 +1,7 @@
 'use server'
 
 import { redirect } from 'next/navigation'
-import { cancelQuote, nightsText } from '@/lib/cancellation'
+import { cancelQuote, nightsText, noRefundReason } from '@/lib/cancellation'
 import { getBusyRanges, getQuote } from '@/lib/data'
 import { formatDateShort, isISODate, todayInChile } from '@/lib/dates'
 import { sendBookingCancelled, sendOwnerAlert } from '@/lib/email'
@@ -68,7 +68,7 @@ export async function cancelByGuestAction(id: string) {
     .eq('id', b!.id)
 
   const automatic = q.automatic && refundOk
-  await sendBookingCancelled(b!.id, { refund: q.refund, charged: q.charged, automatic }).catch((e) => console.error(e))
+  await sendBookingCancelled(b!.id, { refund: q.refund, charged: Math.min(q.charged, b!.amount_paid), automatic, reason: q.refund > 0 && q.charged === 0 ? undefined : noRefundReason(b!.nights, q.phase) }).catch((e) => console.error(e))
   await sendOwnerAlert(
     `${b!.guest_first_name} canceló la reserva ${b!.code}`,
     `${b!.guest_first_name} ${b!.guest_last_name} canceló desde la web su reserva en ${b!.cabins?.name ?? 'la cabaña'} (${formatDateShort(b!.check_in)} – ${formatDateShort(b!.check_out)}). Las fechas ya quedaron libres en la web, Airbnb y Booking. ${

@@ -3,7 +3,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { DateField } from '@/components/date-picker'
-import { cancelQuote, deadlineText, LONG_STAY, nightsText } from '@/lib/cancellation'
+import { cancelQuote, deadlineText, LONG_STAY, nightsText, noRefundReason } from '@/lib/cancellation'
 import { addDays, formatDateFull, formatDateShort, todayInChile } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { getSettings, whatsappHref } from '@/lib/settings'
@@ -126,6 +126,11 @@ export default async function ManageBookingPage(props: PageProps<'/reserva/[id]/
                   {q.charged > 0 && (<><dt>Se cobra ({nightsText(q.nightsCharged)}{q.phase === 'during' && b.cleaning_fee ? ' + limpieza' : ''})</dt><dd className="text-right text-cream">{formatCLP(Math.min(q.charged, b.amount_paid))}</dd></>)}
                   <dt className="font-bold text-cream">Te devolvemos</dt><dd className="text-right text-[18px] font-bold text-amber">{formatCLP(q.refund)}</dd>
                 </dl>
+                {q.refund === 0 && b.amount_paid > 0 && (
+                  <p role="note" className="mt-4 rounded-lg border border-amber/40 bg-amber/10 px-4 py-3 text-[14px] text-amber-light">
+                    Según nuestra <Link href="/condiciones" className="underline">política de cancelación</Link> no corresponde devolución, porque {noRefundReason(b.nights, q.phase).replace('cancelaste', 'estás cancelando')}.
+                  </p>
+                )}
                 {q.refund > 0 && (
                   <p className="mt-3 text-[13px] text-muted">
                     {q.automatic ? 'El reembolso se hace solo a tu medio de pago en Mercado Pago (puede tardar hasta 10 días hábiles en verse).' : 'Te contactamos para coordinar la devolución.'}

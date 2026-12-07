@@ -370,7 +370,7 @@ export function guestAbandoned(ctx: EmailContext): Email {
   }
 }
 
-export type CancelRefund = { refund: number; charged: number; automatic: boolean }
+export type CancelRefund = { refund: number; charged: number; automatic: boolean; reason?: string }
 
 export function guestCancelled(ctx: EmailContext, r?: CancelRefund): Email {
   const { booking: b, cabin, settings: s, siteUrl } = ctx
@@ -394,7 +394,7 @@ export function guestCancelled(ctx: EmailContext, r?: CancelRefund): Email {
       ? notice(
           r.refund > 0
             ? `Te devolvemos <strong>${formatCLP(r.refund)}</strong>${r.charged > 0 ? ` (se cobraron ${formatCLP(r.charged)} según la política de cancelación)` : ''}. ${r.automatic ? 'El reembolso ya está en proceso en Mercado Pago: según tu banco, puede tardar hasta 10 días hábiles en verse en tu tarjeta.' : 'Te contactaremos para coordinar la devolución.'}`
-            : 'Según la política de cancelación, esta vez no corresponde reembolso.',
+            : `Según nuestra <a href="${esc(siteUrl)}/condiciones" style="color:inherit">política de cancelación</a> no corresponde devolución${r.reason ? `, porque ${esc(r.reason)}` : ''}. Se cobró el total pagado (${formatCLP(r.charged)}).`,
         )
       : b.amount_paid > 0
       ? notice(
@@ -415,7 +415,7 @@ export function guestCancelled(ctx: EmailContext, r?: CancelRefund): Email {
       r
         ? r.refund > 0
           ? `Te devolvemos ${formatCLP(r.refund)}${r.automatic ? ' por Mercado Pago (puede tardar hasta 10 días hábiles en verse en tu tarjeta).' : '. Te contactaremos para coordinarlo.'}`
-          : 'Según la política de cancelación, esta vez no corresponde reembolso.'
+          : `Según nuestra política de cancelación no corresponde devolución${r.reason ? `, porque ${r.reason}` : ''}. Política: ${siteUrl}/condiciones`
         : b.amount_paid > 0 && `Habías pagado ${formatCLP(b.amount_paid)}. Si corresponde un reembolso, te contactaremos para coordinarlo.`,
       '',
       `¿Fue un error? WhatsApp: ${helpWa}`,
