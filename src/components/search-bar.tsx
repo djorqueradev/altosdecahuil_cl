@@ -3,6 +3,8 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
+import { GuestPicker } from '@/components/guest-picker'
+import { MAX_PETS_PER_CABIN, partyGuests, partyParams, type Party } from '@/lib/guests'
 import { addDays } from '@/lib/dates'
 
 type Props = {
@@ -20,14 +22,16 @@ export function SearchBar({ today, maxGuests, className = '' }: Props) {
   const router = useRouter()
   const [checkIn, setCheckIn] = useState('')
   const [checkOut, setCheckOut] = useState('')
-  const [guests, setGuests] = useState('2')
+  const [party, setParty] = useState<Party>({ adults: 2, children: 0, pets: 0 })
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
     const q = new URLSearchParams()
     if (checkIn) q.set('llegada', checkIn)
     if (checkOut) q.set('salida', checkOut)
-    q.set('huespedes', guests)
+    for (const [k, v] of Object.entries(partyParams(party))) q.set(k, v)
+    // Más personas de las que caben en una cabaña: mostramos las dos.
+    if (partyGuests(party) > maxGuests || party.pets > MAX_PETS_PER_CABIN) q.set('cabanas', '2')
     router.push(`/cabanas?${q}`)
   }
 
@@ -61,16 +65,10 @@ export function SearchBar({ today, maxGuests, className = '' }: Props) {
           className={fieldCls}
         />
       </div>
-      <label className="flex min-w-[45%] flex-1 basis-[160px] flex-col gap-1.5 px-5 py-3">
-        <span className={labelCls}>Huéspedes</span>
-        <select value={guests} onChange={(e) => setGuests(e.target.value)} className={`${fieldCls} bg-surface`}>
-          {Array.from({ length: maxGuests }, (_, i) => i + 1).map((n) => (
-            <option key={n} value={n}>
-              {n} {n === 1 ? 'persona' : 'personas'}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="flex min-w-[45%] flex-1 basis-[200px] flex-col gap-1.5 px-5 py-3">
+        <span className={labelCls} aria-hidden="true">Huéspedes</span>
+        <GuestPicker aria-label="Huéspedes" value={party} onChange={setParty} maxPeople={maxGuests * 2} maxPets={MAX_PETS_PER_CABIN * 2} className={fieldCls} />
+      </div>
       <button
         type="submit"
         className="fx-btn mt-2 min-h-16 w-full rounded-[14px] bg-amber px-8 text-base font-bold text-amber-ink md:mt-0 md:w-auto md:flex-[0_1_220px]"

@@ -9,6 +9,7 @@ import { Reveal } from '@/components/reveal'
 import { SiteHeader } from '@/components/site-header'
 import { getBusyRanges, getCabin, getRates } from '@/lib/data'
 import { addMonths, isISODate, todayInChile } from '@/lib/dates'
+import { MAX_PETS_PER_CABIN, partyFromParams } from '@/lib/guests'
 import { getSettings, orConsult } from '@/lib/settings'
 import { checkInText } from '@/lib/settings-format'
 
@@ -34,7 +35,6 @@ export default async function CabinPage(props: PageProps<'/cabanas/[slug]'>) {
   ])
   const llegada = typeof sp.llegada === 'string' && isISODate(sp.llegada) ? sp.llegada : undefined
   const salida = typeof sp.salida === 'string' && isISODate(sp.salida) ? sp.salida : undefined
-  const huespedes = typeof sp.huespedes === 'string' ? Number(sp.huespedes) || undefined : undefined
 
   const gallery = cabin.gallery.length ? cabin.gallery : [cabin.cover_image]
   const [main, ...rest] = gallery
@@ -86,7 +86,7 @@ export default async function CabinPage(props: PageProps<'/cabanas/[slug]'>) {
             busy={busy.map(({ start, end }) => ({ start, end }))}
             initialCheckIn={llegada}
             initialCheckOut={salida}
-            initialGuests={huespedes}
+            initialParty={partyFromParams(sp, cabin.capacity, MAX_PETS_PER_CABIN)}
             before={
               <>
                 <Reveal as="section">

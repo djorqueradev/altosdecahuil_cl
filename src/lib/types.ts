@@ -31,6 +31,9 @@ export type Booking = {
   check_in: string
   check_out: string
   guests: number
+  adults?: number | null
+  children?: number | null
+  pets?: number | null
   guest_first_name: string
   guest_last_name: string
   guest_email: string

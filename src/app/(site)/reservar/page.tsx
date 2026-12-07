@@ -6,6 +6,7 @@ import { CheckoutForm } from '@/components/checkout-form'
 import { IconCheck } from '@/components/icons'
 import { getCabin, getCabins, getQuote, isRangeFree } from '@/lib/data'
 import { diffDays, formatDate, isISODate, todayInChile } from '@/lib/dates'
+import { MAX_PETS_PER_CABIN, partyFromParams, partyGuests } from '@/lib/guests'
 import { formatCLP } from '@/lib/money'
 import { site } from '@/lib/site'
 
@@ -52,7 +53,9 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
     if (!validDates) redirect(`/cabanas/${cabin.slug}`)
   }
 
-  const guests = Math.min(Math.max(Number(sp.huespedes) || 2, 1), both ? capacityAll : cabin.capacity)
+  const maxPeople = both ? capacityAll : cabin.capacity
+  const party = partyFromParams(sp, maxPeople, MAX_PETS_PER_CABIN * (both ? Math.max(2, capacityAll / cabin.capacity) : 1))
+  const guests = partyGuests(party)
   const nights = diffDays(llegada, salida)
   const [free, q] = await Promise.all([isRangeFree(cabin.id, llegada, salida), getQuote(cabin.id, llegada, salida)])
   if (!free || nights < q.min_nights || q.has_unpriced || extraQuotes.some((x) => x.has_unpriced || nights < x.min_nights)) {
@@ -93,7 +96,7 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
             ← Volver a las fechas
           </Link>
           <h1 className="mb-10 mt-3.5 font-display text-[clamp(40px,4.4vw,60px)] font-medium leading-none">Completa tu reserva</h1>
-          <CheckoutForm cabinSlug={both ? 'both' : auto ? 'auto' : cabin.slug} checkIn={llegada} checkOut={salida} guests={guests} total={total} />
+          <CheckoutForm cabinSlug={both ? 'both' : auto ? 'auto' : cabin.slug} checkIn={llegada} checkOut={salida} initialParty={party} maxPeople={maxPeople} maxPets={MAX_PETS_PER_CABIN * (both ? Math.max(2, capacityAll / cabin.capacity) : 1)} total={total} />
         </div>
 
         <aside aria-label="Resumen de la reserva" className="fx-up fx-d2 min-w-0 flex-[1_1_360px] overflow-hidden rounded-2xl bg-surface md:sticky md:top-8">
@@ -115,7 +118,6 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
                 ['Llegada', formatDate(llegada)],
                 ['Salida', formatDate(salida)],
                 ['Noches', String(nights)],
-                ['Huéspedes', `${guests} ${guests === 1 ? 'persona' : 'personas'}`],
               ].map(([k, v]) => (
                 <div key={k}>
                   <dt className="text-[11px] uppercase tracking-[2px] text-muted">{k}</dt>

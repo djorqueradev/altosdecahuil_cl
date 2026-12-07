@@ -15,6 +15,8 @@ import {
   weekdayMondayFirst,
   type Range,
 } from '@/lib/dates'
+import { GuestPicker } from '@/components/guest-picker'
+import { MAX_PETS_PER_CABIN, partyParams, type Party } from '@/lib/guests'
 import { formatCLP } from '@/lib/money'
 import { nightPrice, quote, type Rate } from '@/lib/pricing'
 
@@ -38,7 +40,7 @@ type Props = {
   rates?: Rate[]
   initialCheckIn?: string
   initialCheckOut?: string
-  initialGuests?: number
+  initialParty?: Party
   /** Modo automático: empezar con "las dos cabañas" seleccionado. */
   initialCount?: number
   before?: React.ReactNode
@@ -53,7 +55,7 @@ function rangeFree(from: string, to: string, busy: Range[]) {
   return true
 }
 
-export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], initialCheckIn, initialCheckOut, initialGuests, initialCount, before, after }: Props) {
+export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], initialCheckIn, initialCheckOut, initialParty, initialCount, before, after }: Props) {
   const auto = !!busySets
   const sets = busySets ?? [busy]
   const canBoth = auto && sets.length >= 2
@@ -63,6 +65,7 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
   const nightBusy = (d: string) => (both ? sets.some((s) => nightIsBusy(d, s)) : sets.every((s) => nightIsBusy(d, s)))
   const free = (from: string, to: string) => (both ? sets.every((s) => rangeFree(from, to, s)) : sets.some((s) => rangeFree(from, to, s)))
   const maxGuests = cabin.capacity * (both ? sets.length : 1)
+  const maxPets = MAX_PETS_PER_CABIN * (both ? sets.length : 1)
   const cabinsLeft = (from: string, to: string) => sets.filter((s) => rangeFree(from, to, s)).length
 
   const validInitial =
@@ -74,7 +77,7 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
 
   const [checkIn, setCheckIn] = useState<string | null>(validInitial ? initialCheckIn! : null)
   const [checkOut, setCheckOut] = useState<string | null>(validInitial ? initialCheckOut! : null)
-  const [guests, setGuests] = useState(Math.min(Math.max(initialGuests || 2, 1), cabin.capacity * (canBoth && initialCount === 2 ? sets.length : 1)))
+  const [party, setParty] = useState<Party>(initialParty ?? { adults: 2, children: 0, pets: 0 })
   const [offset, setOffset] = useState(() =>
     validInitial ? Math.max(0, diffMonths(today, initialCheckIn!)) : 0,
   )
@@ -142,7 +145,7 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
 
   const reserveHref =
     checkIn && checkOut
-      ? `/reservar?${new URLSearchParams({ cabana: both ? 'both' : auto ? 'auto' : cabin.slug, llegada: checkIn, salida: checkOut, huespedes: String(guests) })}`
+      ? `/reservar?${new URLSearchParams({ cabana: both ? 'both' : auto ? 'auto' : cabin.slug, llegada: checkIn, salida: checkOut, ...partyParams(party) })}`
       : null
 
   return (
@@ -166,7 +169,11 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
                   setCheckIn(null)
                   setCheckOut(null)
                   setMessage(null)
-                  if (o.n === 1) setGuests((g) => Math.min(g, cabin.capacity))
+                  if (o.n === 1)
+                    setParty((p) => {
+                      const adults = Math.min(p.adults, cabin.capacity)
+                      return { adults, children: Math.min(p.children, cabin.capacity - adults), pets: Math.min(p.pets, MAX_PETS_PER_CABIN) }
+                    })
                 }}
                 className={`flex min-h-11 flex-col items-center justify-center rounded-full px-5 py-1.5 text-sm font-semibold leading-tight transition-colors ${count === o.n ? 'bg-amber text-amber-ink' : 'text-sub hover:text-cream'}`}
               >
@@ -273,14 +280,10 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
               <p className="text-[11px] uppercase tracking-[2px] text-muted">Salida</p>
               <p className="mt-1 text-base">{checkOut ? formatDate(checkOut) : '—'}</p>
             </div>
-            <label className="col-span-2 flex flex-col gap-1 border-t border-cream/20 px-3.5 py-3">
-              <span className="text-[11px] uppercase tracking-[2px] text-muted">Huéspedes</span>
-              <select value={guests} onChange={(e) => setGuests(Number(e.target.value))} className="fx-field bg-surface p-0 text-base text-cream">
-                {Array.from({ length: maxGuests }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={n}>{n} {n === 1 ? 'persona' : 'personas'}</option>
-                ))}
-              </select>
-            </label>
+            <div className="col-span-2 flex flex-col gap-1 border-t border-cream/20 px-3.5 py-3">
+              <span aria-hidden="true" className="text-[11px] uppercase tracking-[2px] text-muted">Huéspedes</span>
+              <GuestPicker aria-label="Huéspedes" value={party} onChange={setParty} maxPeople={maxGuests} maxPets={maxPets} className="fx-field p-0 text-base text-cream" />
+            </div>
           </div>
         </div>
 

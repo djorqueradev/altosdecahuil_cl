@@ -8,6 +8,7 @@ import { Reveal } from '@/components/reveal'
 import { SiteHeader } from '@/components/site-header'
 import { getBusyRanges, getCabin, getCabins, getRates } from '@/lib/data'
 import { addMonths, isISODate, todayInChile } from '@/lib/dates'
+import { MAX_PETS_PER_CABIN, partyFromParams } from '@/lib/guests'
 import { getSettings, orConsult } from '@/lib/settings'
 import { checkInText } from '@/lib/settings-format'
 
@@ -31,9 +32,8 @@ export default async function ReservePage(props: PageProps<'/cabanas'>) {
   ])
   const llegada = typeof sp.llegada === 'string' && isISODate(sp.llegada) ? sp.llegada : undefined
   const salida = typeof sp.salida === 'string' && isISODate(sp.salida) ? sp.salida : undefined
-  const huespedes = typeof sp.huespedes === 'string' ? Number(sp.huespedes) || undefined : undefined
   const dos = sp.cabanas === '2'
-  const bothHref = `/cabanas?${new URLSearchParams({ ...(llegada ? { llegada } : {}), ...(salida ? { salida } : {}), ...(huespedes ? { huespedes: String(huespedes) } : {}), cabanas: '2' })}#disponibilidad`
+  const bothHref = `/cabanas?${new URLSearchParams({ ...(llegada ? { llegada } : {}), ...(salida ? { salida } : {}), ...Object.fromEntries(['huespedes', 'adultos', 'ninos', 'mascotas'].flatMap((k) => (typeof sp[k] === 'string' ? [[k, sp[k] as string]] : []))), cabanas: '2' })}#disponibilidad`
 
   const photos = [...new Set(['/fotos/two_cabins.jpg', ...cabins.flatMap((c) => (c.gallery.length ? c.gallery : [c.cover_image]))])]
   const [hero, ...rest] = photos
@@ -86,7 +86,7 @@ export default async function ReservePage(props: PageProps<'/cabanas'>) {
             busySets={busySets}
             initialCheckIn={llegada}
             initialCheckOut={salida}
-            initialGuests={huespedes}
+            initialParty={partyFromParams(sp, main.capacity * (dos ? count : 1), MAX_PETS_PER_CABIN * (dos ? count : 1))}
             before={
               <>
                 <Reveal as="section">

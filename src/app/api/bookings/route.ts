@@ -7,6 +7,7 @@ import { createOrder } from '@/lib/mercadopago'
 import { getSettings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { syncChannels } from '@/lib/sync'
+import { MAX_PETS_PER_CABIN, partyGuests, splitParty, type Party } from '@/lib/guests'
 import type { Booking } from '@/lib/types'
 
 const Body = z.object({
@@ -15,6 +16,9 @@ const Body = z.object({
   checkIn: z.string().refine(isISODate, 'Fecha inválida'),
   checkOut: z.string().refine(isISODate, 'Fecha inválida'),
   guests: z.number().int().min(1).max(20),
+  adults: z.number().int().min(1).max(20).optional(),
+  children: z.number().int().min(0).max(20).optional(),
+  pets: z.number().int().min(0).max(10).optional(),
   firstName: z.string().trim().min(1, 'Ingresa tu nombre').max(80),
   lastName: z.string().trim().min(1, 'Ingresa tu apellido').max(80),
   email: z.string().trim().email('Correo inválido').max(160),
@@ -45,8 +49,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Datos inválidos' }, { status: 400 })
   }
   const b = parsed.data
+  // Quiénes vienen (las versiones antiguas del formulario solo mandan el total).
+  const party: Party = { adults: b.adults ?? b.guests, children: b.adults ? (b.children ?? 0) : 0, pets: b.pets ?? 0 }
+  b.guests = partyGuests(party)
 
   const db = supabaseAdmin()
+  const saveParty = (id: string, p: Party) =>
+    db.from('bookings').update({ adults: p.adults, children: p.children, pets: p.pets }).eq('id', id).then(({ error }) => error && console.error('party', error.message))
 
   // Si la misma persona ya tenía un intento sin pagar que se cruza con estas fechas (volvió atrás desde
   // Mercado Pago), lo soltamos: así puede reintentar sin chocar con su propia reserva.
@@ -80,20 +89,19 @@ export async function POST(req: Request) {
     const cap = all.reduce((n, c) => n + c.capacity, 0)
     if (all.length < 2) return NextResponse.json({ error: ERRORS.CABIN_NOT_FOUND }, { status: 404 })
     if (b.guests > cap) return NextResponse.json({ error: `Entre las dos cabañas reciben hasta ${cap} personas.` }, { status: 400 })
+    if (party.pets > MAX_PETS_PER_CABIN * all.length) return NextResponse.json({ error: `Recibimos hasta ${MAX_PETS_PER_CABIN} mascotas por cabaña.` }, { status: 400 })
+    const parts = splitParty(party, all.map((c) => c.capacity))
     await Promise.race([Promise.all(all.map((c) => syncChannels(c.id).catch(() => null))), new Promise((r) => setTimeout(r, 6000))])
-    // Reparte a los huéspedes entre las cabañas.
-    let left = b.guests
     const made: { booking: Booking; cabinName: string }[] = []
     for (const [i, c] of all.entries()) {
-      const g = i === all.length - 1 ? left : Math.min(c.capacity, Math.max(1, Math.ceil(left / (all.length - i))))
-      left -= g
-      const r = await rpc(c.slug, Math.max(1, g))
+      const r = await rpc(c.slug, Math.max(1, partyGuests(parts[i])))
       if (r.error) {
         if (made.length) await db.from('bookings').update({ status: 'cancelled', expires_at: null }).in('id', made.map((m) => m.booking.id))
         const msg = r.error.message.startsWith('NOT_AVAILABLE') ? 'Lo sentimos, para esas fechas ya no están libres las dos cabañas. Elige otras o reserva una.' : friendly(r.error.message)
         return NextResponse.json({ error: msg }, { status: r.error.message.startsWith('NOT_AVAILABLE') ? 409 : 400 })
       }
       made.push({ booking: r.data as Booking, cabinName: c.name })
+      await saveParty((r.data as Booking).id, parts[i])
     }
     const ids = made.map((m) => m.booking.id)
     try {
@@ -109,6 +117,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No pudimos conectar con Mercado Pago. Inténtalo en unos minutos.' }, { status: 502 })
     }
   }
+
+  if (party.pets > MAX_PETS_PER_CABIN) return NextResponse.json({ error: `Recibimos hasta ${MAX_PETS_PER_CABIN} mascotas por cabaña.` }, { status: 400 })
 
   // Cabañas a probar: la pedida, o todas (las más "ajustadas" primero, para no dejar huecos sueltos).
   let candidates = []
@@ -150,6 +160,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: msg }, { status: error.message.startsWith('NOT_AVAILABLE') ? 409 : 400 })
   }
   const booking = data as Booking
+  await saveParty(booking.id, party)
 
   try {
     const settings = await getSettings()

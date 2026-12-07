@@ -1,5 +1,6 @@
 'use client'
 
+import { bookingPartyLabel } from '@/lib/guests'
 import { useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
 import { IconCalendar, IconChat, IconMail } from '@/components/icons'
@@ -90,7 +91,7 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
           <div><p className="text-xs text-muted">Llegada</p><p className="mt-0.5 font-semibold">{formatDate(b.check_in)}</p></div>
           <div><p className="text-xs text-muted">Salida</p><p className="mt-0.5 font-semibold">{formatDate(b.check_out)}</p></div>
           <div><p className="text-xs text-muted">Noches</p><p className="mt-0.5 font-semibold">{b.nights}</p></div>
-          <div><p className="text-xs text-muted">Huéspedes</p><p className="mt-0.5 font-semibold">{b.guests}</p></div>
+          <div><p className="text-xs text-muted">Huéspedes</p><p className="mt-0.5 font-semibold">{bookingPartyLabel(b)}</p></div>
           {b.arrival_window && <div className="col-span-2"><p className="text-xs text-muted">Hora de llegada</p><p className="mt-0.5 font-semibold">{b.arrival_window}</p></div>}
         </section>
 

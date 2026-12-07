@@ -3,6 +3,7 @@
 import { addDays, diffDays, formatDateFull, formatDateShort } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { site } from '@/lib/site'
+import { bookingPartyLabel } from '@/lib/guests'
 import { checkInText, checkOutText } from '@/lib/settings-format'
 import type { Settings } from '@/lib/settings'
 import type { Booking } from '@/lib/types'
@@ -58,7 +59,6 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const longDate = (d: string) => cap(formatDateFull(d))
 const shortRange = (b: Booking) => `${formatDateShort(b.check_in)} – ${formatDateShort(b.check_out)}`
 const nightsLabel = (n: number) => `${n} ${n === 1 ? 'noche' : 'noches'}`
-const guestsLabel = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`
 const hasEmail = (s: string | null | undefined) => !!s && /.+@.+\..+/.test(s)
 const hasPhone = (s: string | null | undefined) => !!s && s.replace(/\D/g, '').length >= 8
 
@@ -101,7 +101,7 @@ function stayRows(b: Booking, cabin: EmailCabin, s: Settings): Row[] {
     { label: 'Cabaña', value: cabin.name },
     { label: 'Llegada', value: longDate(b.check_in), hint: checkInText(s) || 'Te confirmamos el horario' },
     { label: 'Salida', value: longDate(b.check_out), hint: checkOutText(s) || 'Te confirmamos el horario' },
-    { label: 'Estadía', value: `${nightsLabel(b.nights || diffDays(b.check_in, b.check_out))} · ${guestsLabel(b.guests)}` },
+    { label: 'Estadía', value: `${nightsLabel(b.nights || diffDays(b.check_in, b.check_out))} · ${bookingPartyLabel(b)}` },
   ]
 }
 
@@ -150,7 +150,7 @@ function textStay(b: Booking, cabin: EmailCabin, s: Settings) {
     `Cabaña: ${cabin.name}`,
     `Llegada: ${longDate(b.check_in)}${checkInText(s) ? ` (${checkInText(s).toLowerCase()})` : ''}`,
     `Salida: ${longDate(b.check_out)}${checkOutText(s) ? ` (${checkOutText(s).toLowerCase()})` : ''}`,
-    `Estadía: ${nightsLabel(b.nights)} · ${guestsLabel(b.guests)}`,
+    `Estadía: ${nightsLabel(b.nights)} · ${bookingPartyLabel(b)}`,
   )
 }
 
@@ -322,7 +322,7 @@ export function guestThanks(ctx: EmailContext): Email {
 
 export function guestAbandoned(ctx: EmailContext): Email {
   const { booking: b, cabin, settings: s, siteUrl } = ctx
-  const retryUrl = `${siteUrl}/cabanas/${cabin.slug}?${new URLSearchParams({ llegada: b.check_in, salida: b.check_out, huespedes: String(b.guests) })}`
+  const retryUrl = `${siteUrl}/cabanas/${cabin.slug}?${new URLSearchParams({ llegada: b.check_in, salida: b.check_out, huespedes: String(b.guests), ...(b.adults ? { adultos: String(b.adults) } : {}), ...(b.children ? { ninos: String(b.children) } : {}), ...(b.pets ? { mascotas: String(b.pets) } : {}) })}`
   const helpWa = wa(s.whatsapp, `Hola, intenté reservar ${cabin.name} del ${formatDateShort(b.check_in)} al ${formatDateShort(b.check_out)} y tuve un problema con el pago.`)
   const subject = `Tu reserva en ${cabin.name} no se completó`
   const preheader = 'No alcanzamos a recibir tu pago y las fechas se liberaron. Puedes intentarlo de nuevo.'
@@ -335,7 +335,7 @@ export function guestAbandoned(ctx: EmailContext): Email {
       [
         { label: 'Cabaña', value: cabin.name },
         { label: 'Fechas', value: `${cap(formatDateShort(b.check_in))} – ${formatDateShort(b.check_out)}`, hint: nightsLabel(b.nights) },
-        { label: 'Huéspedes', value: guestsLabel(b.guests) },
+        { label: 'Huéspedes', value: bookingPartyLabel(b) },
         { label: 'Total', value: formatCLP(b.total), strong: true },
       ],
       { title: 'Lo que estabas reservando' },
@@ -459,7 +459,7 @@ export function ownerNew(ctx: EmailContext): Email {
         { label: 'Cabaña', value: cabin.name },
         { label: 'Llegada', value: longDate(b.check_in) },
         { label: 'Salida', value: longDate(b.check_out) },
-        { label: 'Estadía', value: `${nightsLabel(b.nights)} · ${guestsLabel(b.guests)}` },
+        { label: 'Estadía', value: `${nightsLabel(b.nights)} · ${bookingPartyLabel(b)}` },
         { label: 'Pagado', value: formatCLP(b.amount_paid || b.total), strong: true },
       ],
       { title: 'Reserva' },
@@ -478,7 +478,7 @@ export function ownerNew(ctx: EmailContext): Email {
       `Cabaña: ${cabin.name}`,
       `Llegada: ${longDate(b.check_in)}`,
       `Salida: ${longDate(b.check_out)}`,
-      `Estadía: ${nightsLabel(b.nights)} · ${guestsLabel(b.guests)}`,
+      `Estadía: ${nightsLabel(b.nights)} · ${bookingPartyLabel(b)}`,
       `Pagado: ${formatCLP(b.amount_paid || b.total)}`,
       '',
       `Huésped: ${b.guest_first_name} ${b.guest_last_name}`,
@@ -506,7 +506,7 @@ export function ownerAbandoned(ctx: EmailContext): Email {
     details(
       [
         { label: 'Fechas', value: `${cap(formatDateShort(b.check_in))} – ${formatDateShort(b.check_out)}`, hint: nightsLabel(b.nights) },
-        { label: 'Huéspedes', value: guestsLabel(b.guests) },
+        { label: 'Huéspedes', value: bookingPartyLabel(b) },
         { label: 'Total', value: formatCLP(b.total), strong: true },
       ],
       { title: 'Intento de reserva' },

@@ -3,10 +3,12 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { GuestPicker } from '@/components/guest-picker'
 import { IconCard } from '@/components/icons'
+import { partyGuests, type Party } from '@/lib/guests'
 import { formatCLP } from '@/lib/money'
 
-type Props = { cabinSlug: string; checkIn: string; checkOut: string; guests: number; total: number }
+type Props = { cabinSlug: string; checkIn: string; checkOut: string; initialParty: Party; maxPeople: number; maxPets: number; total: number }
 
 const input =
   'fx-field min-h-[50px] rounded-[10px] border border-cream/20 bg-surface px-3.5 text-base text-cream placeholder:text-muted/70'
@@ -14,7 +16,8 @@ const label = 'flex flex-col gap-2 text-sm font-semibold'
 const legend = 'mb-5 p-0 text-[13px] font-bold uppercase tracking-[3px] text-amber'
 const PENDING_KEY = 'ac_pending_booking'
 
-export function CheckoutForm({ cabinSlug, checkIn, checkOut, guests, total }: Props) {
+export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPeople, maxPets, total }: Props) {
+  const [party, setParty] = useState<Party>(initialParty)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -59,7 +62,10 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, guests, total }: Pr
           cabin: cabinSlug,
           checkIn,
           checkOut,
-          guests,
+          guests: partyGuests(party),
+          adults: party.adults,
+          children: party.children,
+          pets: party.pets,
           firstName: fd.get('firstName'),
           lastName: fd.get('lastName'),
           email: fd.get('email'),
@@ -84,6 +90,11 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, guests, total }: Pr
       {notice && (
         <p role="status" className="rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-[15px] text-amber-light">{notice}</p>
       )}
+      <fieldset className="flex flex-col gap-2 border-0 p-0">
+        <legend className={legend}>¿Quiénes vienen?</legend>
+        <GuestPicker variant="inline" value={party} onChange={setParty} maxPeople={maxPeople} maxPets={maxPets} className="max-w-[480px] rounded-[14px] border border-cream/15 bg-surface px-4 py-1.5" />
+      </fieldset>
+
       <fieldset className="flex flex-col gap-4 border-0 p-0">
         <legend className={legend}>Datos del huésped principal</legend>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-4">

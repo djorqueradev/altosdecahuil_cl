@@ -73,7 +73,7 @@ export function BookingsTable({ bookings }: { bookings: AdminBooking[] }) {
                   <td className="px-4 py-3">{b.cabin_name}</td>
                   <td className="px-4 py-3">
                     <span className="block">{formatDate(b.check_in)} → {formatDate(b.check_out)}</span>
-                    <span className="block text-xs text-muted">{b.nights} noches · {b.guests} pers.</span>
+                    <span className="block text-xs text-muted">{b.nights} noches · {b.guests} pers.{b.pets ? ` · ${b.pets} masc.` : ''}</span>
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{formatCLP(b.total)}</td>
                   <td className="px-4 py-3">
