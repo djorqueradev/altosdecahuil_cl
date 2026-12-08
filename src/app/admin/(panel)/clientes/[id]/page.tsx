@@ -9,6 +9,7 @@ import { OpenDetail } from '../../../_components/clickable'
 import { STATUS } from '../../../_components/model'
 import { Badge, Card, cls, Stat } from '../../../_components/ui'
 import { loadClient, whatsappLink } from '../../../_lib/clients'
+import { EVENT, listSentEmails } from '../../../_lib/sent-emails'
 import { toAdminBooking } from '../../../_lib/queries'
 
 export const dynamic = 'force-dynamic'
@@ -43,6 +44,11 @@ export default async function ClientPage(props: PageProps<'/admin/clientes/[id]'
   const internal = c.bookings.filter((b) => b.internal_notes).map((b) => ({ code: b.code, text: b.internal_notes! }))
   const arrival = c.bookings.find((b) => b.arrival_window)?.arrival_window
   const upcoming = c.current ?? c.nextStay
+  const mails = c.email
+    ? await listSentEmails()
+        .then((l) => l.filter((m) => (m.to ?? []).some((t) => t.toLowerCase() === c.email.toLowerCase())))
+        .catch(() => null)
+    : []
 
   return (
     <>
@@ -157,6 +163,33 @@ export default async function ClientPage(props: PageProps<'/admin/clientes/[id]'
               <Row label="Cliente desde">{formatDateShort(c.since.slice(0, 10))}</Row>
               {c.lastStay && <Row label="Última estadía">{formatDateShort(c.lastStay)}</Row>}
             </dl>
+          </Card>
+
+          <Card title="Correos que le llegaron" pad={false}>
+            {mails === null ? (
+              <p className="p-5 text-sm text-muted">No se pudieron leer los correos de Resend. Revisa la pestaña Correos enviados.</p>
+            ) : mails.length === 0 ? (
+              <p className="p-5 text-sm text-muted">{c.email ? 'Todavía no se le ha enviado ningún correo.' : 'No tiene correo registrado.'}</p>
+            ) : (
+              <ul className="divide-y divide-cream/[0.06]">
+                {mails.map((m) => {
+                  const st = EVENT[m.last_event ?? ''] ?? { label: m.last_event ?? 'Enviado', tone: 'gray' as const }
+                  return (
+                    <li key={m.id}>
+                      <Link href={`/admin/clientes/correos/${m.id}`} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-cream/[0.035]">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px] font-semibold">{m.subject}</span>
+                          <span className="block text-xs text-muted">
+                            {new Date(m.created_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        </span>
+                        <Badge tone={st.tone}>{st.label}</Badge>
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </Card>
 
           {internal.length > 0 && (

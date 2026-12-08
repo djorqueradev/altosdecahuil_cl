@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { todayInChile } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { ClientsTable } from '../../_components/clients-table'
+import { ClientsTabs } from '../../_components/clients-tabs'
 import { PageHeader, Stat } from '../../_components/ui'
 import { loadClients } from '../../_lib/clients'
 
@@ -18,6 +19,7 @@ export default async function ClientsPage() {
   return (
     <>
       <PageHeader title="Clientes" subtitle="Quiénes se han quedado con ustedes. Toca un cliente para ver su historial, contacto y detalles." />
+      <ClientsTabs active="clientes" />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Clientes" value={real.length} hint="con al menos una estadía" />
         <Stat label="Volvieron" value={returning} hint={real.length ? `${Math.round((returning / real.length) * 100)}% de los clientes` : undefined} tone="amber" />
