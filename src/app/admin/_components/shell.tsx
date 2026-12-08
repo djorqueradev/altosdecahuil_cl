@@ -4,7 +4,7 @@ import { LogoMark } from '@/components/logo'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
-import { IconBan, IconCalendar, IconList, IconLogout, IconSync } from '@/components/icons'
+import { IconBan, IconCalendar, IconList, IconLogout, IconSync, IconUsers } from '@/components/icons'
 import { syncNowAction } from '../actions'
 import { useAdmin } from './admin-provider'
 
@@ -34,6 +34,7 @@ const NAV = [
   { href: '/admin', label: 'Hoy', Icon: IconToday },
   { href: '/admin/calendario', label: 'Calendario', Icon: IconCalendar },
   { href: '/admin/reservas', label: 'Reservas', Icon: IconList },
+  { href: '/admin/clientes', label: 'Clientes', Icon: IconUsers },
   { href: '/admin/tarifas', label: 'Tarifas', Icon: IconTag },
   { href: '/admin/canales', label: 'Booking / Airbnb', Icon: IconSync, short: 'Canales' },
   { href: '/admin/configuracion', label: 'Configuración', Icon: IconGear, short: 'Ajustes' },
@@ -102,7 +103,7 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
       </main>
 
       {/* Pestañas inferiores (celular) */}
-      <nav aria-label="Panel (móvil)" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-cream/[0.08] bg-[#0B0A09]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav aria-label="Panel (móvil)" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-cream/[0.08] bg-[#0B0A09]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {NAV.map(({ href, label, short, Icon }) => {
           const a = isActive(href)
           return (

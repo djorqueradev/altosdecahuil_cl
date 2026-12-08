@@ -1,5 +1,7 @@
 'use client'
 
+import Link from 'next/link'
+import { clientIdOf } from '@/lib/client-key'
 import { bookingPartyLabel } from '@/lib/guests'
 import { useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
@@ -97,7 +99,10 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
 
         {/* Contacto */}
         <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">Contacto</h3>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">Contacto</h3>
+            <Link href={`/admin/clientes/${clientIdOf(b)}`} onClick={onClose} className="fx-link text-[13px] font-semibold text-amber">Ver ficha del cliente →</Link>
+          </div>
           <div className="flex flex-wrap gap-2">
             {wa && <a href={wa} target="_blank" rel="noreferrer" className={cls.btnSm}><IconChat size={16} /> WhatsApp</a>}
             {phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className={cls.ghostSm}>Llamar {phone}</a>}
