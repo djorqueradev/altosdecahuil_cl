@@ -146,6 +146,21 @@ type LayoutOpts = {
 }
 
 /** Documento completo del correo. */
+/**
+ * "Pagos seguros con Mercado Pago", abajo a la derecha. Versión blanca del logo oficial (va sobre el pie oscuro),
+ * 160 px de ancho: el dibujo queda en ~120 px, el mínimo que pide la marca, y el archivo ya trae su área de protección.
+ */
+function mpBadge(siteUrl: string) {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;border-top:1px solid #2A2520"><tr>
+          <td align="right" style="padding-top:6px">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td style="font-family:${SANS};font-size:10px;line-height:14px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#8C8072;padding-right:2px">Pagos seguros con</td>
+              <td style="line-height:0"><img src="${esc(siteUrl)}/email/mercadopago.png" width="160" height="65" alt="Mercado Pago" style="display:block;width:160px;height:65px;border:0"></td>
+            </tr></table>
+          </td>
+        </tr></table>`
+}
+
 export function layout(o: LayoutOpts) {
   const f = o.footer
   const hero = o.hero
@@ -202,6 +217,7 @@ export function layout(o: LayoutOpts) {
         <p style="margin:0 0 12px">${esc(f.address)}</p>
         <p style="margin:0 0 16px">${links}</p>
         <p style="margin:0;font-size:12px;line-height:18px;color:#8C8072">${esc(f.reason)} · <a href="${esc(f.siteUrl)}" style="color:#B7AB9C">${esc(f.siteUrl.replace(/^https?:\/\//, ''))}</a></p>
+        ${o.internal ? '' : mpBadge(f.siteUrl)}
       </td></tr>
     </table>
   </td></tr>

@@ -144,6 +144,19 @@ export async function sendOwnerAlert(subject: string, text: string, booking?: Bo
   await sendEmail(ownerRecipients(s), ownerAlert({ siteUrl: env.siteUrl(), settings: s }, subject, text, booking, cabin), { tag: 'alerta' })
 }
 
+/** Minutos desde medianoche, hora de Chile. */
+function chileMinutes() {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Santiago', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date())
+  return Number(p.find((x) => x.type === 'hour')?.value) * 60 + Number(p.find((x) => x.type === 'minute')?.value)
+}
+
+/** "12:00", "11:30 hrs" → minutos. Si no se entiende, usa el valor por defecto. */
+function hhmmToMinutes(v: string | null | undefined, fallback: number) {
+  const m = /(\d{1,2})[:.h](\d{2})?/.exec(v ?? '') ?? /^(\d{1,2})$/.exec((v ?? '').trim())
+  if (!m) return fallback
+  return Number(m[1]) * 60 + Number(m[2] ?? 0)
+}
+
 /** Hora actual en Chile (0–23). */
 function chileHour() {
   return Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Santiago', hour: 'numeric', hourCycle: 'h23' }).format(new Date()))
@@ -223,10 +236,13 @@ export async function runScheduledEmails() {
       .eq('send_emails', true)
       .is('thanks_sent_at', null)
       .gte('check_out', addDays(today, -3))
-      .lte('check_out', addDays(today, -1))
+      .lte('check_out', today)
       .limit(50)
+    // El mismo día de salida se manda apenas pasa la hora de check-out (p. ej. 12:00).
+    const checkedOut = chileMinutes() >= hhmmToMinutes(s.check_out_until, 12 * 60)
     for (const b of (data ?? []) as BookingWithCabin[]) {
       if (!isEmail(b.guest_email)) continue
+      if (b.check_out === today && !checkedOut) continue
       const { data: claimed } = await db.from('bookings').update({ thanks_sent_at: new Date().toISOString() }).eq('id', b.id).is('thanks_sent_at', null).select('id')
       if (!claimed?.length) continue
       const r = await sendEmail(b.guest_email, guestThanks(ctxFor(b, s)), { tag: 'gracias' })

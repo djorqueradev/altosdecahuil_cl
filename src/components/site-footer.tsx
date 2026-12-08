@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { LogoMark } from '@/components/logo'
+import { PaidWithMercadoPago } from '@/components/mercadopago-logo'
 import { site } from '@/lib/site'
 import { getSettings, phoneHref, whatsappHref } from '@/lib/settings'
 
@@ -37,6 +38,7 @@ export async function SiteFooter() {
             </a>
           ))}
         </div>
+        <PaidWithMercadoPago className="basis-full justify-end border-t border-line pt-4" />
       </div>
     </footer>
   )

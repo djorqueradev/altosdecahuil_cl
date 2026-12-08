@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { IconChevronLeft, IconChevronRight, IconLock } from '@/components/icons'
+import { MercadoPagoLogo } from '@/components/mercadopago-logo'
 import {
   addDays,
   addMonths,
@@ -373,10 +374,13 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
             <div className="flex justify-between border-t border-line pt-3 text-[17px] font-bold text-cream"><span>Total</span><span>{formatCLP(total)}</span></div>
           </div>
         )}
-        <p className="mt-5 hidden items-center gap-2.5 text-[13px] text-muted md:flex">
-          <IconLock size={18} className="shrink-0 text-amber" />
-          Pago seguro con Mercado Pago. Precio directo, sin comisión de plataformas.
-        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-2 text-[13px] text-muted">
+          <p className="flex items-center gap-2.5">
+            <IconLock size={18} className="shrink-0 text-amber" />
+            Precio directo, sin comisión de plataformas.
+          </p>
+          <MercadoPagoLogo />
+        </div>
       </aside>
     </div>
   )

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { GuestPicker } from '@/components/guest-picker'
-import { IconCard } from '@/components/icons'
+import { MercadoPagoLogo } from '@/components/mercadopago-logo'
 import { MIN_AGE, partyGuests, type Party } from '@/lib/guests'
 import { formatCLP } from '@/lib/money'
 
@@ -125,11 +125,11 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
 
       <fieldset className="flex flex-col gap-4 border-0 p-0">
         <legend className={legend}>Pago</legend>
-        <div className="flex items-start gap-4 rounded-[14px] border border-amber bg-surface p-5">
-          <IconCard size={28} className="shrink-0 text-amber" />
+        <div className="flex flex-col gap-1 rounded-[14px] border border-amber bg-surface p-5 sm:flex-row sm:items-center sm:gap-4">
+          <MercadoPagoLogo width={168} className="-my-3 -ml-5" />
           <div>
-            <p className="text-[17px] font-bold">Mercado Pago</p>
-            <p className="mt-1.5 text-[15px] leading-relaxed text-sub">
+            <p className="sr-only">Mercado Pago</p>
+            <p className="text-[15px] leading-relaxed text-sub">
               Paga con tarjeta de crédito, débito o saldo en Mercado Pago. Al pagar, tu reserva queda confirmada al instante.
             </p>
           </div>
@@ -163,7 +163,10 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
           {loading && <span aria-hidden="true" className="fx-spin h-5 w-5 rounded-full border-2 border-amber-ink/30 border-t-amber-ink" />}
           {loading ? 'Conectando con Mercado Pago…' : `Pagar ${formatCLP(total)} con Mercado Pago`}
         </button>
-        <p className="text-center text-[13px] text-muted">Serás redirigido a Mercado Pago para completar el pago de forma segura.</p>
+        <div className="flex flex-wrap items-center justify-center gap-x-1 text-center text-[13px] text-muted">
+          <span>Serás redirigido a Mercado Pago para completar el pago de forma segura.</span>
+          <MercadoPagoLogo />
+        </div>
       </fieldset>
     </form>
   )
