@@ -37,9 +37,10 @@ export function PayLinkBox({
 }) {
   const url = `${typeof window === 'undefined' ? '' : window.location.origin}/reserva/${bookingId}/pagar`
   const [copied, setCopied] = useState(false)
+  const hello = guestName && guestName !== 'Por completar' ? `Hola ${guestName}` : 'Hola'
   const text = hold
-    ? `Hola ${guestName}, te escribimos de Altos de Cahuil. Para confirmar tu reserva (${summary}) puedes pagar ${amountText} con Mercado Pago aquí: ${url}`
-    : `Hola ${guestName}, te escribimos de Altos de Cahuil. Si quieres dejar pagado ${amountText} de tu reserva (${summary}), puedes hacerlo con Mercado Pago aquí: ${url} (o al llegar, como prefieras).`
+    ? `${hello}, te escribimos de Altos de Cahuil. Para confirmar tu reserva (${summary}), completa tus datos y paga ${amountText} con Mercado Pago aquí: ${url}`
+    : `${hello}, te escribimos de Altos de Cahuil. Si quieres dejar pagado ${amountText} de tu reserva (${summary}), puedes hacerlo con Mercado Pago aquí: ${url} (o al llegar, como prefieras).`
   const wa = phone ? waLink(phone, text) : null
 
   async function copy() {

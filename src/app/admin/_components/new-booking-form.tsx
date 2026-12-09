@@ -62,6 +62,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
   const [deposit, setDeposit] = useState('')
   const [depositTouched, setDepositTouched] = useState(false)
   const [pay, setPay] = useState({ depositPercent: 50, linkHours: 24 })
+  const [guestFills, setGuestFills] = useState(true)
   const [created, setCreated] = useState<{ id: string; message?: string } | null>(null)
   const [partial, setPartial] = useState('')
   const [method, setMethod] = useState('transferencia')
@@ -102,7 +103,8 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
     e.preventDefault()
     setError(null)
     if (!nights) return setError('Elige la fecha de llegada y de salida.')
-    if (!firstName.trim()) return setError('Escribe el nombre del huésped.')
+    const fills = paid === 'link' && guestFills
+    if (!fills && !firstName.trim()) return setError('Escribe el nombre del huésped.')
     if (paid === 'link' && !totalN) return setError('Escribe el total para poder generar el link de pago.')
     setSaving(true)
     const r = await run(() =>
@@ -115,13 +117,14 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         lastName,
         phone: phone.trim() === '+56 9' ? '' : phone,
         email,
-        sendEmail: sendEmail && emailOk,
+        sendEmail: !fills && sendEmail && emailOk,
         total: totalN,
         amountPaid,
         paymentMethod: amountPaid > 0 ? method : '',
         notes,
         payLink: paid === 'link',
         depositAmount: depositOk ? depositN : null,
+        guestFills: fills,
       }),
     )
     setSaving(false)
@@ -136,7 +139,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         <div className="rounded-2xl border border-[#A7E3BC]/30 bg-[#A7E3BC]/10 p-4 text-sm text-[#CFF0DA]">{created.message ?? 'Reserva apartada.'}</div>
         <PayLinkBox
           bookingId={created.id}
-          guestName={firstName.trim()}
+          guestName={paid === 'link' && guestFills ? '' : firstName.trim()}
           phone={phone.trim() === '+56 9' ? '' : phone}
           summary={`${cabin?.name ?? 'la cabaña'}, ${checkIn} al ${checkOut}`}
           amountText={depositOk ? `un abono de ${formatCLP(depositN)} o el total de ${formatCLP(totalN)}` : formatCLP(totalN)}
@@ -190,13 +193,36 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
 
       <section className="flex flex-col gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">Huésped</h3>
+        {paid === 'link' && (
+          <Segmented
+            ariaLabel="Quién ingresa los datos"
+            value={guestFills ? 'guest' : 'me'}
+            onChange={(v) => setGuestFills(v === 'guest')}
+            options={[
+              { id: 'guest', label: 'Los completa el huésped' },
+              { id: 'me', label: 'Los ingreso yo' },
+            ]}
+          />
+        )}
+        {paid === 'link' && guestFills ? (
+          <>
+            <p className="text-[13px] leading-relaxed text-sub">
+              Al abrir el link, el huésped llena su nombre, correo, teléfono y quiénes vienen, acepta las condiciones y paga. Hasta entonces la reserva aparece como <strong className="text-cream">“Por completar”</strong>.
+            </p>
+            <label className={cls.label}>
+              Teléfono / WhatsApp (opcional, para mandarle el link)
+              <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" className={cls.input} autoComplete="off" />
+            </label>
+          </>
+        ) : (
         <div className="grid grid-cols-2 gap-3">
           <label className={cls.label}>Nombre<input value={firstName} onChange={(e) => setFirstName(e.target.value)} className={cls.input} autoComplete="off" /></label>
           <label className={cls.label}>Apellido<input value={lastName} onChange={(e) => setLastName(e.target.value)} className={cls.input} autoComplete="off" /></label>
           <label className={cls.label}>Teléfono / WhatsApp<input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" className={cls.input} autoComplete="off" /></label>
           <label className={cls.label}>Correo (opcional)<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" className={cls.input} autoComplete="off" /></label>
         </div>
-        {emailOk && (
+        )}
+        {emailOk && !(paid === 'link' && guestFills) && (
           <label className="flex items-center gap-3 text-sm text-sub">
             <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} className="h-5 w-5 accent-amber" />
             {paid === 'link' ? 'Enviarle el link de pago por correo' : 'Enviarle la confirmación y el recordatorio por correo'}

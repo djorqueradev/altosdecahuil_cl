@@ -12,7 +12,9 @@ import { getSettings, whatsappHref } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
 import { PayChoices } from './pay-choices'
-import { payLinkAction } from './actions'
+import { completeAndPayAction, payLinkAction } from './actions'
+import { GuestDataForm } from './guest-data-form'
+import { GUEST_TBD, MAX_PETS_PER_CABIN, bookingParty } from '@/lib/guests'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Pagar mi reserva', robots: { index: false } }
@@ -21,8 +23,8 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
   const { id } = await props.params
   const sp = await props.searchParams
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', id).maybeSingle()
-  const b = data as (Booking & { cabins: { name: string; slug: string } }) | null
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug, capacity)').eq('id', id).maybeSingle()
+  const b = data as (Booking & { cabins: { name: string; slug: string; capacity: number } }) | null
   if (!b) notFound()
 
   const s = await getSettings()
@@ -37,6 +39,23 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
       : null
   const paidFull = b.status === 'confirmed' && opt.due <= 0
   const balance = b.amount_paid > 0 && opt.due > 0
+  // Reserva creada con link desde el panel: el huésped revisa / completa sus datos y acepta las condiciones.
+  const needsData = payable && b.status === 'pending' && b.source === 'manual'
+  const clean = (v: string | null | undefined) => (v && v !== '-' && v !== GUEST_TBD ? v : '')
+  const tbd = b.guest_first_name === GUEST_TBD
+  const choiceList = opt.choices.map((c) => ({
+    kind: c.kind,
+    amount: c.amount,
+    title: c.kind === 'deposit' ? c.label : c.kind === 'balance' ? 'Saldo' : opt.deposit ? 'Pagar el total' : 'Total',
+    hint:
+      c.kind === 'deposit'
+        ? `Asegura tus fechas. El resto (${formatCLP(b.total - c.amount)}) se paga al llegar.`
+        : c.kind === 'balance'
+          ? 'Y tu reserva queda pagada completa.'
+          : opt.deposit
+            ? 'En un solo pago y listo.'
+            : 'Tu reserva queda confirmada al instante.',
+  }))
 
   return (
     <main className="relative min-h-[100dvh] overflow-hidden px-5 py-16 md:py-24">
@@ -47,7 +66,7 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
         <div>
           <p className="text-[12px] font-semibold uppercase tracking-[3px] text-amber">{balance ? 'Saldo de tu reserva' : paidFull ? 'Reserva pagada' : 'Pagar mi reserva'}</p>
           <h1 className="mt-3 font-display text-[clamp(38px,4.4vw,56px)] font-medium leading-none">
-            {paidFull ? '¡Tu reserva está pagada!' : !payable ? 'Este link ya no está activo' : balance ? `Hola, ${b.guest_first_name}` : `¡Ya casi, ${b.guest_first_name}!`}
+            {paidFull ? '¡Tu reserva está pagada!' : !payable ? 'Este link ya no está activo' : balance ? `Hola, ${b.guest_first_name}` : tbd ? 'Completa tu reserva' : `¡Ya casi, ${b.guest_first_name}!`}
           </h1>
           <p className="mt-3 text-[16px] leading-relaxed text-sub">
             {paidFull
@@ -58,9 +77,11 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
                   : 'El plazo para pagar terminó y las fechas se liberaron. Escríbenos y vemos si siguen disponibles.'
                 : balance
                   ? 'Puedes pagar el saldo ahora con Mercado Pago, o al llegar.'
-                  : opt.deposit
-                    ? 'Elige si dejas un abono para asegurar tus fechas o pagas el total de una vez.'
-                    : 'Paga con Mercado Pago y tu reserva queda confirmada al instante.'}
+                  : needsData
+                    ? `Te apartamos estas fechas. Completa tus datos y ${opt.deposit ? 'elige si dejas un abono o pagas el total' : 'paga con Mercado Pago'}: la reserva queda confirmada al instante.`
+                    : opt.deposit
+                      ? 'Elige si dejas un abono para asegurar tus fechas o pagas el total de una vez.'
+                      : 'Paga con Mercado Pago y tu reserva queda confirmada al instante.'}
           </p>
         </div>
 
@@ -77,24 +98,29 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
 
         {error && <p role="alert" className="rounded-xl border border-[#e07a6a]/50 bg-[#e07a6a]/10 px-4 py-3 text-sm text-[#f3b9ae]">{error}</p>}
 
-        {payable && (
+        {needsData && (
+          <GuestDataForm
+            action={completeAndPayAction.bind(null, b.id)}
+            defaults={{
+              firstName: clean(b.guest_first_name),
+              lastName: clean(b.guest_last_name),
+              email: clean(b.guest_email),
+              phone: clean(b.guest_phone),
+              document: clean(b.guest_document),
+              arrivalWindow: clean(b.arrival_window),
+              notes: clean(b.notes),
+            }}
+            initialParty={bookingParty(b)}
+            maxPeople={b.cabins.capacity || 4}
+            maxPets={MAX_PETS_PER_CABIN}
+            choices={choiceList}
+            deadline={deadline}
+          />
+        )}
+
+        {payable && !needsData && (
           <form action={payLinkAction.bind(null, b.id)} className="flex flex-col gap-4 rounded-[18px] border border-cream/12 bg-surface/90 p-5 backdrop-blur-md md:p-6">
-            <PayChoices
-              total={b.total}
-              choices={opt.choices.map((c) => ({
-                kind: c.kind,
-                amount: c.amount,
-                title: c.kind === 'deposit' ? c.label : c.kind === 'balance' ? 'Saldo' : opt.deposit ? 'Pagar el total' : 'Total',
-                hint:
-                  c.kind === 'deposit'
-                    ? `Asegura tus fechas. El resto (${formatCLP(b.total - c.amount)}) se paga al llegar.`
-                    : c.kind === 'balance'
-                      ? 'Y tu reserva queda pagada completa.'
-                      : opt.deposit
-                        ? 'En un solo pago y listo.'
-                        : 'Tu reserva queda confirmada al instante.',
-              }))}
-            />
+            <PayChoices total={b.total} choices={choiceList} />
             {deadline && <p className="text-[14px] text-amber-light">Guardamos tus fechas hasta el {deadline}.</p>}
             <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] text-muted">
               <span>Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.</span>

@@ -16,7 +16,7 @@ function Submit({ amount }: { amount: number }) {
 }
 
 /** Opciones de pago (abono o total) como tarjetas grandes; con una sola opción, solo el botón. */
-export function PayChoices({ choices }: { total: number; choices: Choice[] }) {
+export function PayChoices({ choices, beforeSubmit }: { total: number; choices: Choice[]; beforeSubmit?: React.ReactNode }) {
   const [kind, setKind] = useState(choices[0]?.kind ?? 'full')
   const current = choices.find((c) => c.kind === kind) ?? choices[0]
   return (
@@ -47,6 +47,7 @@ export function PayChoices({ choices }: { total: number; choices: Choice[] }) {
           </div>
         </>
       )}
+      {beforeSubmit}
       <Submit amount={current?.amount ?? 0} />
     </>
   )

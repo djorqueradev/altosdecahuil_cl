@@ -8,6 +8,9 @@ export const MIN_AGE = 25
 /** Mascotas permitidas por cabaña. */
 export const MAX_PETS_PER_CABIN = 2
 
+/** Nombre provisorio de una reserva creada con link, mientras el huésped no completa sus datos. */
+export const GUEST_TBD = 'Por completar'
+
 export const partyGuests = (p: Party) => p.adults + p.children
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

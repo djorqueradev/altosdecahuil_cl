@@ -11,6 +11,7 @@ import { renderTemplate, TEMPLATES, type TemplateId } from '@/lib/emails/templat
 import { env } from '@/lib/env'
 import { getSettings } from '@/lib/settings'
 import { listPayments, logManualPayment, type Payment } from '@/lib/payments'
+import { GUEST_TBD } from '@/lib/guests'
 import { sampleBooking } from '@/lib/emails/sample'
 import type { Booking } from '@/lib/types'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -76,7 +77,7 @@ const NewBooking = z.object({
   checkIn: z.string().refine(isISODate, 'Elige la llegada'),
   checkOut: z.string().refine(isISODate, 'Elige la salida'),
   guests: z.number().int().min(1).max(20),
-  firstName: z.string().trim().min(1, 'Escribe el nombre del huésped'),
+  firstName: z.string().trim().default(''),
   lastName: z.string().trim().default(''),
   phone: z.string().trim().default(''),
   email: z.string().trim().default(''),
@@ -88,6 +89,8 @@ const NewBooking = z.object({
   /** Link de pago: la reserva queda apartada hasta que pague (abono o total). */
   payLink: z.boolean().default(false),
   depositAmount: z.number().int().min(0).nullable().default(null),
+  /** Con link: el huésped completa sus datos al abrirlo. */
+  guestFills: z.boolean().default(false),
 })
 
 export async function createManualBookingAction(input: z.input<typeof NewBooking>): Promise<ActionResult> {
@@ -96,6 +99,8 @@ export async function createManualBookingAction(input: z.input<typeof NewBooking
   if (!p.success) return fail(p.error.issues[0]?.message ?? 'Revisa los datos')
   const m = p.data
   if (m.checkOut <= m.checkIn) return fail('La salida debe ser después de la llegada.')
+  const guestFills = m.payLink && m.guestFills
+  if (!guestFills && !m.firstName) return fail('Escribe el nombre del huésped')
   const db = supabaseAdmin()
   const { data: busy } = await db.rpc('cabin_busy_ranges', { p_cabin: m.cabinId, p_from: m.checkIn, p_to: m.checkOut })
   if (busy && busy.length) return fail('Esas fechas ya están ocupadas en esa cabaña.')
@@ -112,7 +117,7 @@ export async function createManualBookingAction(input: z.input<typeof NewBooking
       check_in: m.checkIn,
       check_out: m.checkOut,
       guests: m.guests,
-      guest_first_name: m.firstName,
+      guest_first_name: m.firstName || GUEST_TBD,
       guest_last_name: m.lastName || '-',
       guest_email: m.email || '-',
       guest_phone: m.phone || '-',
