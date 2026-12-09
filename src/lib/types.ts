@@ -54,6 +54,8 @@ export type Booking = {
   paid_at: string | null
   admin_alert: string | null
   amount_paid: number
+  /** Abono propuesto para el link de pago (null = solo total/saldo). */
+  deposit_amount?: number | null
   payment_method: string | null
   internal_notes: string | null
   send_emails?: boolean

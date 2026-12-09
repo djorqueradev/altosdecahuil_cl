@@ -95,6 +95,53 @@ export async function createOrder(
 }
 
 /**
+ * Order por un monto puntual de una reserva (abono, total o saldo) desde el link de pago.
+ * `key` debe ser único por intento (la fila de payments), así cada intento es una order nueva.
+ */
+export async function createPaymentOrder(o: {
+  booking: Booking
+  cabinName: string
+  amount: number
+  label: string // "Abono 50%", "Saldo", "Total"
+  key: string
+  expiresMinutes?: number
+}): Promise<MPOrder> {
+  const siteUrl = env.siteUrl()
+  const back = `${siteUrl}/reserva/${o.booking.id}?pago=link`
+  const isPublicUrl = siteUrl.startsWith('https://')
+  const b = o.booking
+  const amount = String(Math.round(o.amount))
+  return mp<MPOrder>('/v1/orders', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': `pay-${o.key}`.slice(0, 64) },
+    body: JSON.stringify({
+      type: 'online',
+      processing_mode: 'manual',
+      capture_mode: 'automatic',
+      total_amount: amount,
+      external_reference: b.id,
+      expiration_time: `PT${o.expiresMinutes ?? 60}M`,
+      description: `${o.label} · Reserva ${b.code} · ${o.cabinName}`,
+      payer: { email: b.guest_email.includes('@') ? b.guest_email : undefined, first_name: b.guest_first_name, last_name: b.guest_last_name },
+      items: [
+        {
+          external_code: b.code,
+          title: `${o.label} · ${o.cabinName} · ${b.nights} ${b.nights === 1 ? 'noche' : 'noches'} (${b.check_in} → ${b.check_out})`,
+          description: `Reserva ${b.code} en Altos de Cahuil`,
+          category_id: 'travels',
+          quantity: 1,
+          unit_price: amount,
+        },
+      ],
+      config: {
+        statement_descriptor: 'ALTOS CAHUIL',
+        online: { success_url: back, failure_url: back, pending_url: back, ...(isPublicUrl ? { auto_return: 'approved' } : {}) },
+      },
+    }),
+  })
+}
+
+/**
  * Devuelve plata de una order pagada. Sin `amount` es reembolso total.
  * https://www.mercadopago.cl/developers/es/reference/online-payments/checkout-pro/refund-order/post
  */

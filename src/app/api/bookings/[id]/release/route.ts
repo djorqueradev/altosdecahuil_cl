@@ -9,10 +9,10 @@ export async function POST(_req: Request, ctx: RouteContext<'/api/bookings/[id]/
   const { id } = await ctx.params
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'not_found' }, { status: 404 })
   const db = supabaseAdmin()
-  const { data: b } = await db.from('bookings').select('id, status, mp_order_id, expires_at').eq('id', id).maybeSingle()
+  const { data: b } = await db.from('bookings').select('id, status, source, mp_order_id, expires_at').eq('id', id).maybeSingle()
   if (!b) return NextResponse.json({ error: 'not_found' }, { status: 404 })
   if (b.status === 'confirmed') return NextResponse.json({ confirmed: true })
-  if (b.status !== 'pending') return NextResponse.json({ released: true })
+  if (b.status !== 'pending' || b.source !== 'direct') return NextResponse.json({ released: true })
 
   if (b.mp_order_id) {
     const order = await getOrder(b.mp_order_id).catch(() => null)

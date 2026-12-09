@@ -63,6 +63,7 @@ export async function POST(req: Request) {
     .from('bookings')
     .update({ expires_at: new Date().toISOString() })
     .eq('status', 'pending')
+    .eq('source', 'direct') // las apartadas con link de pago desde el panel no se tocan
     .ilike('guest_email', b.email)
     .lt('check_in', b.checkOut)
     .gt('check_out', b.checkIn)

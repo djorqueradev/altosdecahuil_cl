@@ -23,7 +23,7 @@ const FILTERS = [
 ] as const
 
 const when = (iso: string) =>
-  new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
 export function SentEmailsTable({ rows: all }: { rows: SentRow[] }) {
   const [f, setF] = useState<(typeof FILTERS)[number]['id']>('huespedes')

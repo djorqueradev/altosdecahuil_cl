@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
 import { addDays, diffDays, todayInChile } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { createManualBookingAction, quoteAction, type QuoteResult } from '../actions'
+import { createManualBookingAction, getPaySettingsAction, quoteAction, type QuoteResult } from '../actions'
+import { PayLinkBox } from './pay-link-box'
 import { useAdmin } from './admin-provider'
 import { PAYMENT_METHODS } from './model'
 import { cls } from './ui'
@@ -56,13 +57,22 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
   const [sendEmail, setSendEmail] = useState(true)
   const [total, setTotal] = useState('')
   const [totalTouched, setTotalTouched] = useState(false)
-  const [paid, setPaid] = useState<'none' | 'partial' | 'full'>('none')
+  const [paid, setPaid] = useState<'none' | 'link' | 'partial' | 'full'>('none')
+  const [offerDeposit, setOfferDeposit] = useState(true)
+  const [deposit, setDeposit] = useState('')
+  const [depositTouched, setDepositTouched] = useState(false)
+  const [pay, setPay] = useState({ depositPercent: 50, linkHours: 24 })
+  const [created, setCreated] = useState<{ id: string; message?: string } | null>(null)
   const [partial, setPartial] = useState('')
   const [method, setMethod] = useState('transferencia')
   const [notes, setNotes] = useState('')
   const [qRaw, setQ] = useState<QuoteResult | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    getPaySettingsAction().then(setPay).catch(() => null)
+  }, [])
 
   const cabin = cabins.find((c) => c.id === cabinId)
   const nights = checkIn && checkOut && checkOut > checkIn ? diffDays(checkIn, checkOut) : 0
@@ -83,6 +93,8 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
   const q = nights ? qRaw : null
   const totalN = toInt(total)
   const amountPaid = paid === 'full' ? totalN : paid === 'partial' ? Math.min(toInt(partial), totalN) : 0
+  const depositN = depositTouched ? Math.min(toInt(deposit), totalN) : Math.round((totalN * pay.depositPercent) / 100)
+  const depositOk = paid === 'link' && offerDeposit && depositN > 0 && depositN < totalN
   const conflicts = q && q.ok ? q.conflicts : []
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
 
@@ -91,6 +103,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
     setError(null)
     if (!nights) return setError('Elige la fecha de llegada y de salida.')
     if (!firstName.trim()) return setError('Escribe el nombre del huésped.')
+    if (paid === 'link' && !totalN) return setError('Escribe el total para poder generar el link de pago.')
     setSaving(true)
     const r = await run(() =>
       createManualBookingAction({
@@ -107,11 +120,31 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         amountPaid,
         paymentMethod: amountPaid > 0 ? method : '',
         notes,
+        payLink: paid === 'link',
+        depositAmount: depositOk ? depositN : null,
       }),
     )
     setSaving(false)
-    if (r.ok) onDone()
-    else setError(r.error ?? 'No se pudo crear')
+    if (!r.ok) return setError(r.error ?? 'No se pudo crear')
+    if (paid === 'link' && r.id) setCreated({ id: r.id, message: r.message })
+    else onDone()
+  }
+
+  if (created) {
+    return (
+      <div className="flex flex-col gap-5">
+        <div className="rounded-2xl border border-[#A7E3BC]/30 bg-[#A7E3BC]/10 p-4 text-sm text-[#CFF0DA]">{created.message ?? 'Reserva apartada.'}</div>
+        <PayLinkBox
+          bookingId={created.id}
+          guestName={firstName.trim()}
+          phone={phone.trim() === '+56 9' ? '' : phone}
+          summary={`${cabin?.name ?? 'la cabaña'}, ${checkIn} al ${checkOut}`}
+          amountText={depositOk ? `un abono de ${formatCLP(depositN)} o el total de ${formatCLP(totalN)}` : formatCLP(totalN)}
+          hold
+        />
+        <button type="button" onClick={onDone} className={`${cls.btn} self-end`}>Listo</button>
+      </div>
+    )
   }
 
   return (
@@ -166,7 +199,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         {emailOk && (
           <label className="flex items-center gap-3 text-sm text-sub">
             <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} className="h-5 w-5 accent-amber" />
-            Enviarle la confirmación y el recordatorio por correo
+            {paid === 'link' ? 'Enviarle el link de pago por correo' : 'Enviarle la confirmación y el recordatorio por correo'}
           </label>
         )}
       </section>
@@ -200,10 +233,42 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
           onChange={setPaid}
           options={[
             { id: 'none', label: 'Sin pago aún' },
-            { id: 'partial', label: 'Abono' },
-            { id: 'full', label: 'Pagado completo' },
+            { id: 'link', label: 'Link de pago' },
+            { id: 'partial', label: 'Abonó' },
+            { id: 'full', label: 'Pagó todo' },
           ]}
         />
+        {paid === 'link' && (
+          <div className="flex flex-col gap-3 rounded-xl border border-amber/30 bg-amber/[0.06] p-3.5">
+            <p className="text-[13px] leading-relaxed text-sub">
+              Se genera un link de Mercado Pago. Las fechas quedan <strong className="text-cream">apartadas {pay.linkHours} h</strong>; cuando pague, la reserva se confirma sola y le llega la confirmación. Si no paga, se liberan solas.
+            </p>
+            <Segmented
+              ariaLabel="Qué puede pagar"
+              value={offerDeposit ? 'deposit' : 'full'}
+              onChange={(v) => setOfferDeposit(v === 'deposit')}
+              options={[
+                { id: 'deposit', label: `Abono o total` },
+                { id: 'full', label: 'Solo el total' },
+              ]}
+            />
+            {offerDeposit && (
+              <label className={cls.label}>
+                Abono (CLP) · {totalN ? `${Math.round((depositN / totalN) * 100)}%` : `${pay.depositPercent}%`} del total
+                <input
+                  value={depositN ? formatCLP(depositN).replace('$', '').trim() : ''}
+                  onChange={(e) => {
+                    setDepositTouched(true)
+                    setDeposit(String(toInt(e.target.value)))
+                  }}
+                  inputMode="numeric"
+                  className={cls.input}
+                />
+                <span className="text-xs font-normal text-muted">El huésped elige: pagar este abono (el resto al llegar) o el total de una vez.</span>
+              </label>
+            )}
+          </div>
+        )}
         {paid === 'partial' && (
           <label className={cls.label}>
             Monto abonado (CLP)
@@ -225,10 +290,18 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
       <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center justify-between gap-3 border-t border-cream/[0.07] bg-[#171411] px-5 py-4 md:-mx-6 md:px-6">
         <div className="text-sm">
           <p className="font-semibold">{totalN ? formatCLP(totalN) : '—'}</p>
-          <p className="text-xs text-muted">{amountPaid ? `Pagado ${formatCLP(amountPaid)} · saldo ${formatCLP(totalN - amountPaid)}` : 'Sin pagos registrados'}</p>
+          <p className="text-xs text-muted">
+            {paid === 'link'
+              ? depositOk
+                ? `Link: abono ${formatCLP(depositN)} o total`
+                : 'Link por el total'
+              : amountPaid
+                ? `Pagado ${formatCLP(amountPaid)} · saldo ${formatCLP(totalN - amountPaid)}`
+                : 'Sin pagos registrados'}
+          </p>
         </div>
         <button type="submit" disabled={saving || conflicts.length > 0} className={cls.btn}>
-          {saving ? 'Guardando…' : 'Crear reserva'}
+          {saving ? 'Guardando…' : paid === 'link' ? 'Crear y generar link' : 'Crear reserva'}
         </button>
       </div>
     </form>

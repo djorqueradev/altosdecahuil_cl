@@ -1,6 +1,7 @@
 import 'server-only'
 import { sendBookingConfirmed, sendOwnerAlert } from '@/lib/email'
 import { getOrder, orderIsPaid, type MPOrder } from '@/lib/mercadopago'
+import { applyLinkOrder, type Payment } from '@/lib/payments'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
 
@@ -14,6 +15,9 @@ export async function processOrder(orderId: string, preloaded?: MPOrder): Promis
   if (!bookingId) return null
 
   const db = supabaseAdmin()
+  // ¿Es un pago del link (abono, total o saldo)? Esos se suman en vez de exigir el total.
+  const { data: pay } = await db.from('payments').select('*').eq('mp_order_id', order.id).maybeSingle()
+  if (pay) return applyLinkOrder(order, pay as Payment)
   const { data } = await db.from('bookings').select('*, cabins(name)').eq('id', bookingId).maybeSingle()
   if (!data) return null
   const b = data as Booking & { cabins: { name: string } | null }

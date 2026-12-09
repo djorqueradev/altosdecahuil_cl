@@ -5,7 +5,7 @@ import { cancelQuote, nightsText, noRefundReason } from '@/lib/cancellation'
 import { getBusyRanges, getQuote } from '@/lib/data'
 import { formatDateShort, isISODate, todayInChile } from '@/lib/dates'
 import { sendBookingCancelled, sendOwnerAlert } from '@/lib/email'
-import { refundOrder } from '@/lib/mercadopago'
+import { mpRefundable, refundBooking } from '@/lib/payments'
 import { formatCLP } from '@/lib/money'
 import { getSettings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -28,9 +28,11 @@ export async function cancelByGuestAction(id: string) {
   const b = await load(id)
   if (!b) back(id, 'error=no-encontrada')
   const s = await getSettings()
-  const q = cancelQuote(b!, s.check_in_from)
-  if (!q.ok) back(id, `error=${encodeURIComponent(q.reason)}`)
-  if (!q.ok) return
+  const q0 = cancelQuote(b!, s.check_in_from)
+  if (!q0.ok) back(id, `error=${encodeURIComponent(q0.reason)}`)
+  if (!q0.ok) return
+  // Automático solo si lo que hay que devolver se pagó por Mercado Pago (puede ser abono + saldo).
+  const q = { ...q0, automatic: q0.refund > 0 && (await mpRefundable(b!)) >= q0.refund }
 
   const db = supabaseAdmin()
   const { data: claimed } = await db
@@ -44,14 +46,9 @@ export async function cancelByGuestAction(id: string) {
   let refundOk = true
   let refundError = ''
   if (q.refund > 0 && q.automatic) {
-    // Si esta reserva se pagó junto con otra (las dos cabañas), solo devolvemos su parte.
-    const { count: shared } = await db.from('bookings').select('id', { count: 'exact', head: true }).eq('mp_order_id', b!.mp_order_id!).neq('id', b!.id)
+    // Se reparte entre los pagos de Mercado Pago de esta reserva (si se pagó junto con otra cabaña, solo su parte).
     try {
-      await refundOrder(b!.mp_order_id!, {
-        paymentId: b!.mp_payment_id!,
-        amount: q.refund >= b!.amount_paid && !shared ? undefined : q.refund,
-        key: `cancel-${b!.id}`,
-      })
+      await refundBooking(b!, q.refund, `cancel-${b!.id}`)
     } catch (e) {
       refundOk = false
       refundError = e instanceof Error ? e.message : String(e)

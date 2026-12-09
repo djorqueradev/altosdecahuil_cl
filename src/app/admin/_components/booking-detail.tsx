@@ -3,12 +3,14 @@
 import Link from 'next/link'
 import { clientIdOf } from '@/lib/client-key'
 import { bookingPartyLabel } from '@/lib/guests'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
 import { IconCalendar, IconChat, IconMail } from '@/components/icons'
 import { addDays, formatDate } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { cancelBookingAction, changeBookingDatesAction, clearAlertAction, resendConfirmationAction, setPaymentAction, updateBookingAction } from '../actions'
+import { cancelBookingAction, changeBookingDatesAction, clearAlertAction, confirmHeldAction, extendHoldAction, getPaymentsAction, resendConfirmationAction, sendPaymentLinkAction, setDepositAction, setPaymentAction, updateBookingAction } from '../actions'
+import type { Payment } from '@/lib/payments'
+import { PayLinkBox } from './pay-link-box'
 import { useAdmin } from './admin-provider'
 import { Drawer } from './drawer'
 import { Segmented } from './new-booking-form'
@@ -44,11 +46,28 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
   const [newIn, setNewIn] = useState(b.check_in)
   const [newOut, setNewOut] = useState(b.check_out)
   const [notifyMove, setNotifyMove] = useState(true)
+  const [payments, setPayments] = useState<Payment[] | null>(null)
+  const [depEdit, setDepEdit] = useState(false)
+  const [dep, setDep] = useState(String(b.deposit_amount ?? Math.round(b.total / 2)))
+
+  useEffect(() => {
+    let alive = true
+    getPaymentsAction(b.id).then((r) => alive && setPayments(r)).catch(() => alive && setPayments([]))
+    return () => {
+      alive = false
+    }
+  }, [b.id, b.amount_paid])
 
   const st = STATUS[b.status]
   const pay = paymentState(b)
   const balance = Math.max(0, b.total - b.amount_paid)
   const active = b.status === 'confirmed' || b.status === 'pending'
+  const held = b.status === 'pending' && b.source === 'manual' && !!b.expires_at
+  const holdUntil = held ? new Date(b.expires_at!).toLocaleString('es-CL', { timeZone: 'America/Santiago', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''
+  const deposit = b.amount_paid === 0 && b.deposit_amount && b.deposit_amount < b.total ? b.deposit_amount : null
+  const linkAmount = b.amount_paid > 0 ? `el saldo de ${formatCLP(balance)}` : deposit ? `un abono de ${formatCLP(deposit)} o el total de ${formatCLP(b.total)}` : `el total de ${formatCLP(b.total)}`
+  const METHOD = (id: string) => (id === 'mercadopago' ? 'Mercado Pago' : PAYMENT_METHODS.find((m) => m.id === id)?.label ?? id)
+  const KIND: Record<string, string> = { deposit: 'Abono', full: 'Total', balance: 'Saldo', manual: 'Pago', adjust: 'Corrección' }
   const name = `${b.guest_first_name} ${clean(b.guest_last_name)}`.trim()
   const phone = clean(b.guest_phone)
   const email = clean(b.guest_email)
@@ -133,6 +152,83 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
             <div className="rounded-xl bg-ink p-3"><p className="text-[11px] text-muted">Saldo</p><p className={`mt-1 font-bold tabular-nums ${balance ? 'text-amber-light' : ''}`}>{formatCLP(balance)}</p></div>
           </div>
           {b.payment_method && <p className="text-xs text-muted">Medio: {PAYMENT_METHODS.find((m) => m.id === b.payment_method)?.label ?? b.payment_method}{b.mp_payment_id ? ` · Mercado Pago #${b.mp_payment_id}` : ''}</p>}
+
+          {held && (
+            <div className="flex flex-col gap-2 rounded-xl border border-amber/40 bg-amber/10 p-3.5 text-sm text-amber-light">
+              <p>Apartada esperando el pago del link hasta el <strong>{holdUntil}</strong>. Si no paga, las fechas se liberan solas.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={busy} onClick={() => act(() => extendHoldAction(b.id, 24))} className={cls.ghostSm}>Darle 24 h más</button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm('¿Confirmar la reserva sin el pago del link? (por ejemplo, si pagó por transferencia). Después registra el pago.')) act(() => confirmHeldAction(b.id))
+                  }}
+                  className={cls.ghostSm}
+                >
+                  Confirmar a mano
+                </button>
+              </div>
+            </div>
+          )}
+
+          {active && balance > 0 && (
+            <>
+              <PayLinkBox
+                bookingId={b.id}
+                guestName={b.guest_first_name}
+                phone={phone}
+                summary={`${b.cabin_name}, ${formatDate(b.check_in)} al ${formatDate(b.check_out)}`}
+                amountText={linkAmount}
+                hold={b.status === 'pending'}
+                busy={busy}
+                onEmail={
+                  validEmail
+                    ? () => {
+                        if (window.confirm(`¿Enviar el link de pago a ${email}?`)) act(() => sendPaymentLinkAction(b.id))
+                      }
+                    : undefined
+                }
+                emailLabel={validEmail ? `Mandar a ${email}` : undefined}
+              />
+              {b.amount_paid === 0 && (
+                <div className="flex flex-col gap-2 text-sm">
+                  {!depEdit ? (
+                    <p className="text-sub">
+                      El link ofrece: <strong className="text-cream">{deposit ? `abono ${formatCLP(deposit)} o el total` : 'solo el total'}</strong>{' '}
+                      <button type="button" onClick={() => setDepEdit(true)} className="ml-1 text-amber underline underline-offset-2">cambiar</button>
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className={`${cls.label} flex-1`}>
+                        Abono (CLP)
+                        <input value={dep ? formatCLP(toInt(dep)).replace('$', '').trim() : ''} onChange={(e) => setDep(String(toInt(e.target.value)))} inputMode="numeric" className={cls.input} />
+                      </label>
+                      <button type="button" disabled={busy} onClick={async () => { const r = await act(() => setDepositAction(b.id, toInt(dep))); if (r.ok) setDepEdit(false) }} className={cls.btnSm}>Guardar</button>
+                      <button type="button" disabled={busy} onClick={async () => { const r = await act(() => setDepositAction(b.id, null)); if (r.ok) setDepEdit(false) }} className={cls.ghostSm}>Solo total</button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {payments && payments.some((p) => p.status === 'paid') && (
+            <ul className="flex flex-col divide-y divide-cream/[0.07] rounded-xl bg-ink px-3.5 text-sm">
+              {payments
+                .filter((p) => p.status === 'paid')
+                .map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <span>
+                      <span className="font-semibold">{KIND[p.kind] ?? 'Pago'}</span>
+                      <span className="text-muted"> · {METHOD(p.method)} · {p.paid_at ? new Date(p.paid_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''}</span>
+                      {p.refunded > 0 && <span className="text-amber-light"> · devuelto {formatCLP(p.refunded)}</span>}
+                    </span>
+                    <span className={`font-semibold tabular-nums ${p.amount < 0 ? 'text-amber-light' : 'text-[#A7E3BC]'}`}>{formatCLP(p.amount)}</span>
+                  </li>
+                ))}
+            </ul>
+          )}
           {active && !payMode && (
             <div className="flex flex-wrap gap-2">
               {balance > 0 && (

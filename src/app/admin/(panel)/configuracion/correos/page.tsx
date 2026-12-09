@@ -30,6 +30,8 @@ export default async function EmailsPage(props: PageProps<'/admin/configuracion/
     'guest-thanks': s.email_thanks,
     'guest-abandoned': s.email_abandoned,
     'guest-cancelled': true,
+    'guest-payment-link': true,
+    'guest-payment-received': true,
     'owner-new': true,
     'owner-abandoned': true,
     'owner-alert': true,

@@ -1,0 +1,53 @@
+'use client'
+
+import { useState } from 'react'
+import { useFormStatus } from 'react-dom'
+import { formatCLP } from '@/lib/money'
+
+type Choice = { kind: string; amount: number; title: string; hint: string }
+
+function Submit({ amount }: { amount: number }) {
+  const { pending } = useFormStatus()
+  return (
+    <button type="submit" disabled={pending} className="fx-btn flex min-h-[56px] w-full items-center justify-center rounded-full bg-amber text-[17px] font-bold text-amber-ink disabled:opacity-70">
+      {pending ? 'Abriendo Mercado Pago…' : `Pagar ${formatCLP(amount)} con Mercado Pago`}
+    </button>
+  )
+}
+
+/** Opciones de pago (abono o total) como tarjetas grandes; con una sola opción, solo el botón. */
+export function PayChoices({ choices }: { total: number; choices: Choice[] }) {
+  const [kind, setKind] = useState(choices[0]?.kind ?? 'full')
+  const current = choices.find((c) => c.kind === kind) ?? choices[0]
+  return (
+    <>
+      {choices.length > 1 ? (
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-1 text-[12px] font-semibold uppercase tracking-[3px] text-amber">¿Cuánto quieres pagar?</legend>
+          {choices.map((c) => (
+            <label
+              key={c.kind}
+              className={`flex cursor-pointer items-center gap-4 rounded-[14px] border p-4 transition-colors ${kind === c.kind ? 'border-amber bg-amber/10' : 'border-cream/15 bg-ink hover:border-cream/30'}`}
+            >
+              <input type="radio" name="kind" value={c.kind} checked={kind === c.kind} onChange={() => setKind(c.kind)} className="h-5 w-5 shrink-0 accent-amber" />
+              <span className="flex-1">
+                <span className="block text-[16px] font-bold">{c.title}</span>
+                <span className="mt-0.5 block text-[14px] leading-snug text-sub">{c.hint}</span>
+              </span>
+              <span className="text-[18px] font-bold tabular-nums">{formatCLP(c.amount)}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <>
+          <input type="hidden" name="kind" value={current?.kind} />
+          <div className="flex items-center justify-between gap-4 rounded-[14px] bg-ink p-4">
+            <span><span className="block text-[16px] font-bold">{current?.title}</span><span className="mt-0.5 block text-[14px] text-sub">{current?.hint}</span></span>
+            <span className="text-[20px] font-bold tabular-nums">{formatCLP(current?.amount ?? 0)}</span>
+          </div>
+        </>
+      )}
+      <Submit amount={current?.amount ?? 0} />
+    </>
+  )
+}

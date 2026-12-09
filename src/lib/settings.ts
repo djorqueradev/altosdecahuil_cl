@@ -21,6 +21,10 @@ export type Settings = {
   early_reminder_days: number
   email_thanks: boolean
   email_abandoned: boolean
+  /** % de abono sugerido para el link de pago. */
+  deposit_percent: number
+  /** Horas que se guardan las fechas esperando el pago del link. */
+  payment_link_hours: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -42,6 +46,8 @@ export const DEFAULT_SETTINGS: Settings = {
   early_reminder_days: 7,
   email_thanks: true,
   email_abandoned: true,
+  deposit_percent: 50,
+  payment_link_hours: 24,
 }
 
 /** Configuración del negocio editable desde el panel (una sola fila). */

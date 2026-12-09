@@ -180,7 +180,7 @@ export default async function ClientPage(props: PageProps<'/admin/clientes/[id]'
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[14px] font-semibold">{m.subject}</span>
                           <span className="block text-xs text-muted">
-                            {new Date(m.created_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                            {new Date(m.created_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
                           </span>
                         </span>
                         <Badge tone={st.tone}>{st.label}</Badge>

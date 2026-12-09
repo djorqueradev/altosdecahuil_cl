@@ -8,6 +8,8 @@ import {
   guestAbandoned,
   guestCancelled,
   guestConfirmed,
+  guestPaymentLink,
+  guestPaymentReceived,
   guestReminder,
   guestThanks,
   ownerAbandoned,
@@ -117,8 +119,31 @@ export async function sendBookingCancelled(bookingId: string, refund?: CancelRef
   return sendEmail(b.guest_email, guestCancelled(ctxFor(b, await getSettings()), refund), { idempotencyKey: `cancelled/${b.id}`, tag: 'cancelada' })
 }
 
+/** Correo con el link de pago (abono o total, o el saldo). Se manda desde el panel. */
+export async function sendPaymentLink(bookingId: string): Promise<SendResult> {
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', bookingId).maybeSingle()
+  const b = data as BookingWithCabin | null
+  if (!b) return { ok: false, error: 'Reserva no encontrada.' }
+  if (!isEmail(b.guest_email)) return { ok: false, error: 'La reserva no tiene un correo válido.' }
+  return sendEmail(b.guest_email, guestPaymentLink(ctxFor(b, await getSettings())), { tag: 'link-de-pago' })
+}
+
+/** Recibo cuando paga el saldo (o parte) por el link, con la reserva ya confirmada. */
+export async function sendPaymentReceived(b: BookingWithCabin, paid: number) {
+  if (!isEmail(b.guest_email)) return null
+  return sendEmail(b.guest_email, guestPaymentReceived(ctxFor(b, await getSettings()), paid), { tag: 'pago-recibido' })
+}
+
 /** Reservas web cuyo plazo de pago venció: correo para reintentar + aviso a ustedes. */
 export async function sendAbandonedEmails(rows: BookingWithCabin[]) {
+  // Reservas apartadas desde el panel con link de pago que nadie pagó: solo les avisamos a ustedes.
+  for (const b of rows.filter((x) => x.source === 'manual')) {
+    await sendOwnerAlert(
+      `Venció el link de pago de ${b.guest_first_name} (${b.code})`,
+      `No llegó el pago de ${b.guest_first_name} ${b.guest_last_name === '-' ? '' : b.guest_last_name} para ${b.cabins?.name ?? 'la cabaña'} (${b.check_in} → ${b.check_out}), así que las fechas volvieron a quedar libres. Si todavía la quiere, crea la reserva de nuevo desde el panel.`,
+      b,
+    ).catch((e) => console.error(e))
+  }
   const direct = rows.filter((b) => b.source === 'direct' && !b.admin_alert)
   if (!direct.length) return
   const s = await getSettings()

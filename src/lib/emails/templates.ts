@@ -37,6 +37,8 @@ export type TemplateId =
   | 'guest-thanks'
   | 'guest-abandoned'
   | 'guest-cancelled'
+  | 'guest-payment-link'
+  | 'guest-payment-received'
   | 'owner-new'
   | 'owner-abandoned'
   | 'owner-alert'
@@ -45,7 +47,9 @@ export const TEMPLATES: { id: TemplateId; to: 'huésped' | 'ustedes'; name: stri
   { id: 'guest-confirmed', to: 'huésped', name: 'Reserva confirmada', when: 'Apenas Mercado Pago aprueba el pago (o al crear una reserva manual, si marcas "enviar confirmación").' },
   { id: 'guest-reminder-early', to: 'huésped', name: 'Recordatorio (una semana antes)', when: 'Una semana antes del check-in (se puede cambiar), para que vayan organizando el viaje.' },
   { id: 'guest-reminder', to: 'huésped', name: 'Recordatorio de llegada', when: 'Unos días antes del check-in (por defecto 3), con la dirección, horarios y cómo avisar la hora de llegada.' },
-  { id: 'guest-thanks', to: 'huésped', name: 'Gracias por tu visita', when: 'El día después del check-out, invitando a volver a reservar directo.' },
+  { id: 'guest-payment-link', to: 'huésped', name: 'Link de pago', when: 'Cuando le mandan el link desde el panel: puede pagar el abono o el total (o el saldo, si ya abonó).' },
+  { id: 'guest-payment-received', to: 'huésped', name: 'Pago recibido', when: 'Cuando paga el saldo (o una parte) con el link, después de haber confirmado la reserva.' },
+  { id: 'guest-thanks', to: 'huésped', name: 'Gracias por tu visita', when: 'El mismo día de salida, después de la hora de check-out, invitando a volver a reservar directo.' },
   { id: 'guest-abandoned', to: 'huésped', name: 'Pago no completado', when: 'Cuando vence el plazo para pagar y las fechas se liberan; trae un botón para reintentar.' },
   { id: 'guest-cancelled', to: 'huésped', name: 'Reserva cancelada', when: 'Cuando cancelan una reserva desde el panel.' },
   { id: 'owner-new', to: 'ustedes', name: 'Nueva reserva pagada', when: 'Cada vez que alguien reserva y paga en la web.' },
@@ -106,17 +110,30 @@ function stayRows(b: Booking, cabin: EmailCabin, s: Settings): Row[] {
 }
 
 function moneyRows(b: Booking): Row[] {
-  if (b.source === 'manual') {
+  const due = b.total - b.amount_paid
+  if (b.source === 'manual' || due > 0) {
     const rows: Row[] = [{ label: 'Total de la estadía', value: formatCLP(b.total), strong: true }]
-    if (b.amount_paid > 0) rows.push({ label: 'Abonado', value: formatCLP(b.amount_paid) })
-    const due = b.total - b.amount_paid
-    if (due > 0) rows.push({ label: 'Saldo por pagar', value: formatCLP(due), hint: 'Lo coordinamos contigo antes de tu llegada' })
+    if (b.amount_paid > 0) rows.push({ label: 'Abonado', value: formatCLP(b.amount_paid), hint: b.payment_method === 'mercadopago' ? 'Mercado Pago' : undefined })
+    if (due > 0) rows.push({ label: 'Saldo por pagar', value: formatCLP(due), hint: 'Se paga al llegar (o antes, con Mercado Pago)' })
     return rows
   }
   const rows: Row[] = [{ label: `Estadía (${nightsLabel(b.nights)})`, value: formatCLP(b.subtotal) }]
   if (b.cleaning_fee > 0) rows.push({ label: 'Aseo', value: formatCLP(b.cleaning_fee) })
   rows.push({ label: 'Total pagado', value: formatCLP(b.amount_paid || b.total), strong: true, hint: 'Mercado Pago' })
   return rows
+}
+
+/** Link para pagar (abono, total o saldo) con Mercado Pago. */
+export const payUrl = (siteUrl: string, b: Booking) => `${siteUrl}/reserva/${b.id}/pagar`
+
+/** Aviso de saldo con botón opcional para pagarlo ahora. */
+function balanceBlock(b: Booking, siteUrl: string) {
+  const due = b.total - b.amount_paid
+  if (due <= 0) return ''
+  return (
+    notice(`Queda un saldo de <strong>${formatCLP(due)}</strong>, que se paga al llegar. Si prefieres dejarlo listo antes, puedes pagarlo ahora con Mercado Pago.`) +
+    buttons(button(payUrl(siteUrl, b), `Pagar saldo ${formatCLP(due)}`))
+  )
 }
 
 function policies(s: Settings) {
@@ -176,7 +193,7 @@ export function guestConfirmed(ctx: EmailContext): Email {
     p(`Tu estadía en <strong>${esc(cabin.name)}</strong> está confirmada. Guarda este correo: tiene todo lo que necesitas para llegar.`) +
     codePill(b.code) +
     details(stayRows(b, cabin, s), { title: 'Tu estadía' }) +
-    details(moneyRows(b), { title: b.source === 'manual' ? 'Pago' : 'Pago recibido' }) +
+    details(moneyRows(b), { title: b.source === 'manual' || due > 0 ? 'Pago' : 'Pago recibido' }) +
     buttons(button(bookingUrl, 'Ver mi reserva'), button(icsUrl, 'Agregar a mi calendario', 'secondary')) +
     divider() +
     directions() +
@@ -187,7 +204,7 @@ export function guestConfirmed(ctx: EmailContext): Email {
         ? `Nos contaste que llegas <strong>${esc(b.arrival_window)}</strong>. Unos días antes te escribiremos por WhatsApp para coordinar la entrega de la cabaña.`
         : 'Unos días antes te escribiremos por WhatsApp para coordinar tu hora de llegada y la entrega de la cabaña.',
     ) +
-    (due > 0 && b.source === 'manual' ? notice(`Tienes un saldo pendiente de <strong>${formatCLP(due)}</strong>. Lo coordinamos contigo antes de tu llegada.`) : '') +
+    balanceBlock(b, siteUrl) +
     policies(s) +
     buttons(button(`${bookingUrl}/gestionar`, 'Cambiar fechas o cancelar', 'secondary')) +
     divider() +
@@ -204,8 +221,8 @@ export function guestConfirmed(ctx: EmailContext): Email {
       `Tu estadía en ${cabin.name} está confirmada.`,
       '',
       textStay(b, cabin, s),
-      b.source === 'manual'
-        ? text(`Total: ${formatCLP(b.total)}`, b.amount_paid > 0 && `Abonado: ${formatCLP(b.amount_paid)}`, due > 0 && `Saldo por pagar: ${formatCLP(due)}`)
+      b.source === 'manual' || due > 0
+        ? text(`Total: ${formatCLP(b.total)}`, b.amount_paid > 0 && `Abonado: ${formatCLP(b.amount_paid)}`, due > 0 && `Saldo por pagar: ${formatCLP(due)} (se paga al llegar, o antes aquí: ${payUrl(siteUrl, b)})`)
         : `Total pagado: ${formatCLP(b.amount_paid || b.total)} (Mercado Pago)`,
       '',
       `Ver tu reserva: ${bookingUrl}`,
@@ -244,7 +261,7 @@ export function guestReminder(ctx: EmailContext, today: string): Email {
     h2('Avísanos tu hora de llegada') +
     p('Así tenemos la cabaña lista y alguien esperándote. Solo toma un mensaje:') +
     buttons(button(arrivalWa, 'Avisar por WhatsApp')) +
-    (due > 0 ? notice(`Recuerda que queda un saldo de <strong>${formatCLP(due)}</strong> por pagar.`) : '') +
+    balanceBlock(b, siteUrl) +
     divider() +
     directions() +
     p('Te recomendamos guardar la dirección en tu GPS antes de salir.', { size: 14, color: C.sub }) +
@@ -270,7 +287,7 @@ export function guestReminder(ctx: EmailContext, today: string): Email {
       textStay(b, cabin, s),
       '',
       `Avísanos tu hora de llegada por WhatsApp: ${arrivalWa}`,
-      due > 0 && `Saldo por pagar: ${formatCLP(due)}`,
+      due > 0 && `Saldo por pagar: ${formatCLP(due)} (se paga al llegar, o antes aquí: ${payUrl(siteUrl, b)})`,
       '',
       `Cómo llegar: ${site.address}, ${site.locality}. ${site.directionsHint}`,
       `Google Maps: ${site.mapsHref}`,
@@ -560,6 +577,117 @@ export function ownerAlert(ctx: { siteUrl: string; settings: Settings }, title: 
 }
 
 /** Renderiza cualquier plantilla por id (lo usa la vista previa del panel). */
+/** Link para pagar: abono o total (o el saldo, si ya abonó). Lo mandan desde el panel. */
+export function guestPaymentLink(ctx: EmailContext): Email {
+  const { booking: b, cabin, settings: s, siteUrl } = ctx
+  const url = payUrl(siteUrl, b)
+  const due = b.total - b.amount_paid
+  const deposit = b.amount_paid === 0 && b.deposit_amount && b.deposit_amount < b.total ? b.deposit_amount : null
+  const pct = deposit ? Math.round((deposit / b.total) * 100) : 0
+  const balance = b.amount_paid > 0
+  const deadline =
+    b.status === 'pending' && b.expires_at
+      ? new Date(b.expires_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      : null
+  const helpWa = wa(s.whatsapp, `Hola, tengo una consulta sobre el pago de mi reserva ${b.code}.`)
+  const subject = balance ? `Paga el saldo de tu reserva en Altos de Cahuil` : `Confirma tu reserva en ${cabin.name} · ${shortRange(b)}`
+  const preheader = balance
+    ? `Queda un saldo de ${formatCLP(due)}. Puedes pagarlo con Mercado Pago o al llegar.`
+    : deposit
+      ? `Asegura tus fechas con un abono de ${formatCLP(deposit)} o paga el total de una vez.`
+      : `Paga ${formatCLP(due)} con Mercado Pago y tu reserva queda confirmada.`
+
+  const options: Row[] = balance
+    ? [
+        { label: 'Total de la estadía', value: formatCLP(b.total) },
+        { label: 'Abonado', value: formatCLP(b.amount_paid) },
+        { label: 'Saldo', value: formatCLP(due), strong: true, hint: 'Puedes pagarlo ahora o al llegar' },
+      ]
+    : deposit
+      ? [
+          { label: `Abono ${pct}%`, value: formatCLP(deposit), strong: true, hint: `Asegura tus fechas. El resto (${formatCLP(b.total - deposit)}) se paga al llegar` },
+          { label: 'O el total', value: formatCLP(b.total), hint: 'En un solo pago y listo' },
+        ]
+      : [{ label: 'Total', value: formatCLP(due), strong: true }]
+
+  const body =
+    eyebrow(balance ? 'Saldo de tu reserva' : 'Tu reserva está apartada') +
+    h1(balance ? `Hola, ${b.guest_first_name}` : `¡Ya casi, ${b.guest_first_name}!`) +
+    p(
+      balance
+        ? `Te dejamos el link para pagar el saldo de tu estadía en <strong>${esc(cabin.name)}</strong>. Si prefieres, también puedes pagarlo al llegar.`
+        : `Apartamos <strong>${esc(cabin.name)}</strong> para ti. Para confirmar la reserva, paga con Mercado Pago: ${deposit ? 'puedes dejar un abono o pagar el total de una vez.' : 'apenas pagues, queda confirmada.'}`,
+    ) +
+    details(stayRows(b, cabin, s), { title: 'Tu estadía' }) +
+    details(options, { title: balance ? 'Pago' : 'Elige cómo pagar' }) +
+    buttons(button(url, balance ? `Pagar saldo ${formatCLP(due)}` : 'Pagar con Mercado Pago')) +
+    (deadline ? notice(`Guardamos tus fechas hasta el <strong>${esc(deadline)}</strong>. Si no alcanzas a pagar, escríbenos y lo vemos.`) : '') +
+    p('Pagas en el sitio seguro de Mercado Pago, con tarjeta de crédito, débito o saldo. Al terminar te llega la confirmación por correo.', { size: 14, color: C.sub }) +
+    divider() +
+    p('¿Dudas con el pago? Escríbenos y te ayudamos.', { mb: 10 }) +
+    buttons(button(helpWa, 'Escribir por WhatsApp', 'dark'))
+
+  return {
+    subject,
+    preheader,
+    html: layout({ title: subject, preheader, body, hero: hero(siteUrl, 'confirmada', 'Las cabañas de Altos de Cahuil al atardecer'), footer: footer(ctx, `Recibes este correo por tu reserva ${b.code}`) }),
+    text: text(
+      `Hola ${b.guest_first_name}:`,
+      '',
+      balance ? `Queda un saldo de ${formatCLP(due)} de tu reserva en ${cabin.name}. Puedes pagarlo ahora o al llegar.` : `Apartamos ${cabin.name} para ti. Para confirmar la reserva, paga con Mercado Pago.`,
+      '',
+      textStay(b, cabin, s),
+      '',
+      balance
+        ? `Saldo: ${formatCLP(due)}`
+        : deposit
+          ? text(`Abono ${pct}%: ${formatCLP(deposit)} (el resto se paga al llegar)`, `O el total: ${formatCLP(b.total)}`)
+          : `Total: ${formatCLP(due)}`,
+      '',
+      `Pagar: ${url}`,
+      deadline && `Guardamos tus fechas hasta el ${deadline}.`,
+      '',
+      textFooter(ctx),
+    ),
+  }
+}
+
+/** Pagó el saldo (o parte) después de confirmar. */
+export function guestPaymentReceived(ctx: EmailContext, paid: number): Email {
+  const { booking: b, cabin, settings: s, siteUrl } = ctx
+  const due = b.total - b.amount_paid
+  const subject = due > 0 ? `Recibimos tu pago de ${formatCLP(paid)}` : `¡Tu reserva está pagada completa!`
+  const preheader = due > 0 ? `Queda un saldo de ${formatCLP(due)}.` : `Recibimos ${formatCLP(paid)}. Ya no queda nada por pagar: solo llegar.`
+  const body =
+    eyebrow('Pago recibido') +
+    h1(due > 0 ? `Gracias, ${b.guest_first_name}` : `¡Todo listo, ${b.guest_first_name}!`) +
+    p(`Recibimos tu pago de <strong>${formatCLP(paid)}</strong> por Mercado Pago para tu estadía en <strong>${esc(cabin.name)}</strong>.${due > 0 ? '' : ' Tu reserva quedó pagada completa.'}`) +
+    codePill(b.code) +
+    details(
+      [
+        { label: 'Fechas', value: `${cap(formatDateShort(b.check_in))} – ${formatDateShort(b.check_out)}`, hint: nightsLabel(b.nights) },
+        { label: 'Total de la estadía', value: formatCLP(b.total) },
+        { label: 'Pagado', value: formatCLP(b.amount_paid), strong: true },
+        ...(due > 0 ? [{ label: 'Saldo', value: formatCLP(due), hint: 'Se paga al llegar' }] : []),
+      ],
+      { title: 'Tu pago' },
+    ) +
+    buttons(button(`${siteUrl}/reserva/${b.id}`, 'Ver mi reserva', 'secondary'))
+  return {
+    subject,
+    preheader,
+    html: layout({ title: subject, preheader, body, footer: footer(ctx, `Recibes este correo por tu reserva ${b.code}`) }),
+    text: text(
+      `Hola ${b.guest_first_name}:`,
+      '',
+      `Recibimos tu pago de ${formatCLP(paid)} por Mercado Pago (reserva ${b.code}, ${cabin.name}).`,
+      `Total: ${formatCLP(b.total)} · Pagado: ${formatCLP(b.amount_paid)}${due > 0 ? ` · Saldo: ${formatCLP(due)} (se paga al llegar)` : ' · Pagada completa'}`,
+      '',
+      textFooter({ siteUrl, settings: s }),
+    ),
+  }
+}
+
 export function renderTemplate(id: TemplateId, ctx: EmailContext): Email {
   switch (id) {
     case 'guest-confirmed':
@@ -574,6 +702,15 @@ export function renderTemplate(id: TemplateId, ctx: EmailContext): Email {
       return guestAbandoned(ctx)
     case 'guest-cancelled':
       return guestCancelled(ctx)
+    case 'guest-payment-link': {
+      const pct = ctx.settings.deposit_percent || 50
+      const booking = { ...ctx.booking, status: 'pending' as const, source: 'manual' as const, amount_paid: 0, deposit_amount: Math.round((ctx.booking.total * pct) / 100), expires_at: new Date(Date.now() + 24 * 3600_000).toISOString() }
+      return guestPaymentLink({ ...ctx, booking })
+    }
+    case 'guest-payment-received': {
+      const half = Math.round(ctx.booking.total / 2)
+      return guestPaymentReceived({ ...ctx, booking: { ...ctx.booking, amount_paid: ctx.booking.total } }, half)
+    }
     case 'owner-new':
       return ownerNew(ctx)
     case 'owner-abandoned':

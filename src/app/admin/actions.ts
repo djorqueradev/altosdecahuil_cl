@@ -6,10 +6,11 @@ import { z } from 'zod'
 import { requireAdmin } from '@/lib/admin-auth'
 import { getBusyRanges, getQuote } from '@/lib/data'
 import { addDays, diffDays, formatDateShort, isISODate } from '@/lib/dates'
-import { isEmail, resendConfirmation, sendBookingCancelled, sendBookingConfirmed, sendEmail } from '@/lib/email'
+import { isEmail, resendConfirmation, sendBookingCancelled, sendBookingConfirmed, sendEmail, sendPaymentLink } from '@/lib/email'
 import { renderTemplate, TEMPLATES, type TemplateId } from '@/lib/emails/templates'
 import { env } from '@/lib/env'
 import { getSettings } from '@/lib/settings'
+import { listPayments, logManualPayment, type Payment } from '@/lib/payments'
 import { sampleBooking } from '@/lib/emails/sample'
 import type { Booking } from '@/lib/types'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -84,6 +85,9 @@ const NewBooking = z.object({
   amountPaid: z.number().int().min(0),
   paymentMethod: z.string().trim().default(''),
   notes: z.string().trim().default(''),
+  /** Link de pago: la reserva queda apartada hasta que pague (abono o total). */
+  payLink: z.boolean().default(false),
+  depositAmount: z.number().int().min(0).nullable().default(null),
 })
 
 export async function createManualBookingAction(input: z.input<typeof NewBooking>): Promise<ActionResult> {
@@ -95,7 +99,12 @@ export async function createManualBookingAction(input: z.input<typeof NewBooking
   const db = supabaseAdmin()
   const { data: busy } = await db.rpc('cabin_busy_ranges', { p_cabin: m.cabinId, p_from: m.checkIn, p_to: m.checkOut })
   if (busy && busy.length) return fail('Esas fechas ya están ocupadas en esa cabaña.')
+  // Intentos vencidos sin pagar siguen "pendientes" hasta la limpieza: los cerramos para que no choquen.
+  await db.from('bookings').update({ status: 'expired' }).eq('cabin_id', m.cabinId).eq('status', 'pending').lte('expires_at', new Date().toISOString())
   const nights = diffDays(m.checkIn, m.checkOut)
+  const link = m.payLink && m.total > 0
+  const hours = Math.min(168, Math.max(1, (await getSettings()).payment_link_hours || 24))
+  const deposit = link && m.depositAmount && m.depositAmount > 0 && m.depositAmount < m.total ? m.depositAmount : null
   const { data, error } = await db
     .from('bookings')
     .insert({
@@ -112,16 +121,29 @@ export async function createManualBookingAction(input: z.input<typeof NewBooking
       subtotal: m.total,
       cleaning_fee: 0,
       total: m.total,
-      amount_paid: Math.min(m.amountPaid, m.total),
-      payment_method: m.paymentMethod || null,
-      status: 'confirmed',
+      amount_paid: link ? 0 : Math.min(m.amountPaid, m.total),
+      payment_method: link ? null : m.paymentMethod || null,
+      status: link ? 'pending' : 'confirmed',
       source: 'manual',
-      paid_at: m.amountPaid > 0 ? new Date().toISOString() : null,
-      send_emails: m.sendEmail && isEmail(m.email),
+      paid_at: !link && m.amountPaid > 0 ? new Date().toISOString() : null,
+      send_emails: link ? isEmail(m.email) : m.sendEmail && isEmail(m.email),
+      ...(link ? { expires_at: new Date(Date.now() + hours * 3600_000).toISOString(), ...(deposit ? { deposit_amount: deposit } : {}) } : {}),
     })
     .select('*')
     .single()
-  if (error) return fail(error.message.includes('bookings_no_overlap') ? 'Esas fechas ya están ocupadas.' : error.message)
+  if (error) {
+    if (error.message.includes('deposit_amount')) return fail('Falta actualizar la base de datos para los links de pago (corre el SQL de pagos en Supabase).')
+    return fail(error.message.includes('bookings_no_overlap') ? 'Esas fechas ya están ocupadas.' : error.message)
+  }
+  if (link) {
+    let sent = ''
+    if (m.sendEmail && isEmail(m.email)) {
+      const r = await sendPaymentLink(data.id).catch(() => null)
+      sent = r?.ok ? ' Le enviamos el link por correo.' : ' No se pudo enviar el correo: comparte el link por WhatsApp.'
+    }
+    return done(`Reserva ${data.code} apartada por ${hours} h esperando el pago.${sent}`, data.id)
+  }
+  if (!link && m.amountPaid > 0) await logManualPayment(data.id, Math.min(m.amountPaid, m.total), m.paymentMethod)
   let note = ''
   if (m.sendEmail && isEmail(m.email)) {
     await sendBookingConfirmed(data as Booking, '').catch((e) => console.error(e))
@@ -154,9 +176,10 @@ export async function setPaymentAction(id: string, amountPaid: number, method: s
   await requireAdmin()
   if (!Number.isFinite(amountPaid) || amountPaid < 0) return fail('Monto inválido')
   const db = supabaseAdmin()
-  const { data: b } = await db.from('bookings').select('total').eq('id', id).single()
+  const { data: b } = await db.from('bookings').select('total, amount_paid').eq('id', id).single()
   if (!b) return fail('Reserva no encontrada')
   const amount = Math.min(Math.round(amountPaid), b.total)
+  await logManualPayment(id, amount - (b.amount_paid ?? 0), method)
   const { error } = await db
     .from('bookings')
     .update({ amount_paid: amount, payment_method: method || null, paid_at: amount > 0 ? new Date().toISOString() : null })
@@ -223,6 +246,60 @@ export async function resendConfirmationAction(id: string): Promise<ActionResult
   if (!r.ok) return fail(r.error)
   await supabaseAdmin().from('bookings').update({ send_emails: true }).eq('id', id)
   return done('Confirmación enviada al huésped.')
+}
+
+/** Valores por defecto del link de pago para el formulario de nueva reserva. */
+export async function getPaySettingsAction(): Promise<{ depositPercent: number; linkHours: number }> {
+  await requireAdmin()
+  const st = await getSettings()
+  return { depositPercent: st.deposit_percent || 50, linkHours: st.payment_link_hours || 24 }
+}
+
+/** Historial de pagos de una reserva (para el detalle en el panel). */
+export async function getPaymentsAction(id: string): Promise<Payment[]> {
+  await requireAdmin()
+  return listPayments(id)
+}
+
+/** Manda por correo el link de pago (abono o total, o el saldo). */
+export async function sendPaymentLinkAction(id: string): Promise<ActionResult> {
+  await requireAdmin()
+  const r = await sendPaymentLink(id)
+  if (!r.ok) return fail(r.error)
+  await supabaseAdmin().from('bookings').update({ send_emails: true }).eq('id', id)
+  return done('Le enviamos el link de pago por correo.')
+}
+
+/** Cambia el abono que ofrece el link (null = solo total/saldo). */
+export async function setDepositAction(id: string, amount: number | null): Promise<ActionResult> {
+  await requireAdmin()
+  const db = supabaseAdmin()
+  const { data: b } = await db.from('bookings').select('total, amount_paid').eq('id', id).single()
+  if (!b) return fail('Reserva no encontrada')
+  const deposit = amount && amount > 0 && amount < b.total ? Math.round(amount) : null
+  const { error } = await db.from('bookings').update({ deposit_amount: deposit }).eq('id', id)
+  if (error) return fail(error.message.includes('deposit_amount') ? 'Falta correr el SQL de pagos en Supabase.' : error.message)
+  return done(deposit ? `El link ofrece abono de ${deposit.toLocaleString('es-CL')} o el total.` : 'El link ofrece solo el total.')
+}
+
+/** Da más tiempo para pagar una reserva apartada con link. */
+export async function extendHoldAction(id: string, hours: number): Promise<ActionResult> {
+  await requireAdmin()
+  const until = new Date(Date.now() + Math.min(168, Math.max(1, hours)) * 3600_000).toISOString()
+  const { data, error } = await supabaseAdmin().from('bookings').update({ expires_at: until }).eq('id', id).eq('status', 'pending').select('id')
+  if (error) return fail(error.message)
+  if (!data?.length) return fail('Solo se puede extender una reserva que sigue esperando el pago.')
+  return done(`Fechas guardadas ${hours} h más.`)
+}
+
+/** Confirma a mano una reserva apartada (por ejemplo, pagó por transferencia en vez del link). */
+export async function confirmHeldAction(id: string): Promise<ActionResult> {
+  await requireAdmin()
+  const { data, error } = await supabaseAdmin().from('bookings').update({ status: 'confirmed', expires_at: null }).eq('id', id).eq('status', 'pending').select('*').maybeSingle()
+  if (error) return fail(error.message.includes('bookings_no_overlap') ? 'Esas fechas ya se ocuparon.' : error.message)
+  if (!data) return fail('La reserva ya no estaba esperando el pago.')
+  if ((data as Booking).send_emails && isEmail((data as Booking).guest_email)) await sendBookingConfirmed(data as Booking, '').catch(() => null)
+  return done('Reserva confirmada. Registra el pago abajo si ya lo recibiste.')
 }
 
 export async function clearAlertAction(id: string): Promise<ActionResult> {
@@ -383,6 +460,16 @@ export async function saveSettingsAction(fd: FormData) {
     })
     .eq('id', 1)
   if (error) back('/admin/configuracion', { error: error.message })
+  if (fd.has('deposit_percent')) {
+    const { error: e2 } = await supabaseAdmin()
+      .from('settings')
+      .update({
+        deposit_percent: Math.min(90, Math.max(10, int(fd, 'deposit_percent') || 50)),
+        payment_link_hours: Math.min(168, Math.max(1, int(fd, 'payment_link_hours') || 24)),
+      })
+      .eq('id', 1)
+    if (e2) back('/admin/configuracion', { error: 'Lo demás se guardó, pero falta correr el SQL de pagos en Supabase para el abono y el plazo del link.' })
+  }
   revalidatePath('/', 'layout')
   back('/admin/configuracion', { ok: 'Configuración guardada.' })
 }

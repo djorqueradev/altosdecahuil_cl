@@ -47,6 +47,16 @@ export default async function SettingsPage(props: PageProps<'/admin/configuracio
               <input name="payment_hold_minutes" type="number" min={10} max={120} defaultValue={s.payment_hold_minutes} className={cls.input} />
               <span className="text-xs font-normal text-muted">Tiempo que se apartan las fechas mientras el huésped paga.</span>
             </label>
+            <label className={cls.label}>
+              Abono sugerido en el link de pago (%)
+              <input name="deposit_percent" type="number" min={10} max={90} defaultValue={s.deposit_percent} className={cls.input} />
+              <span className="text-xs font-normal text-muted">El huésped elige entre este abono o pagar el total. El resto se paga al llegar.</span>
+            </label>
+            <label className={cls.label}>
+              Horas para pagar el link
+              <input name="payment_link_hours" type="number" min={1} max={168} defaultValue={s.payment_link_hours} className={cls.input} />
+              <span className="text-xs font-normal text-muted">Tiempo que se guardan las fechas de una reserva creada con link de pago.</span>
+            </label>
             <label className={`${cls.label} md:col-span-2`}>
               Normas de la casa (opcional)
               <textarea name="house_rules" rows={3} defaultValue={s.house_rules} placeholder="Ej: No se permiten fiestas. Silencio desde las 23:00." className={cls.textarea} />

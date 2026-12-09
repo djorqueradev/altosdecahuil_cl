@@ -1,0 +1,120 @@
+import type { Metadata } from 'next'
+import Image from 'next/image'
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { IconCheck } from '@/components/icons'
+import { MercadoPagoLogo } from '@/components/mercadopago-logo'
+import { nightsText } from '@/lib/cancellation'
+import { formatDateShort } from '@/lib/dates'
+import { formatCLP } from '@/lib/money'
+import { linkPayable, paymentOptions } from '@/lib/payments'
+import { getSettings, whatsappHref } from '@/lib/settings'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+import type { Booking } from '@/lib/types'
+import { PayChoices } from './pay-choices'
+import { payLinkAction } from './actions'
+
+export const dynamic = 'force-dynamic'
+export const metadata: Metadata = { title: 'Pagar mi reserva', robots: { index: false } }
+
+export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
+  const { id } = await props.params
+  const sp = await props.searchParams
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', id).maybeSingle()
+  const b = data as (Booking & { cabins: { name: string; slug: string } }) | null
+  if (!b) notFound()
+
+  const s = await getSettings()
+  const wa = whatsappHref(s, `Hola, tengo una consulta sobre el pago de mi reserva ${b.code}`)
+  const error = typeof sp.error === 'string' ? sp.error : null
+  const opt = paymentOptions(b)
+  const holdOver = b.status === 'pending' && !!b.expires_at && new Date(b.expires_at) <= new Date()
+  const payable = linkPayable(b) && !holdOver && opt.due > 0
+  const deadline =
+    b.status === 'pending' && b.expires_at && !holdOver
+      ? new Date(b.expires_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      : null
+  const paidFull = b.status === 'confirmed' && opt.due <= 0
+  const balance = b.amount_paid > 0 && opt.due > 0
+
+  return (
+    <main className="relative min-h-[100dvh] overflow-hidden px-5 py-16 md:py-24">
+      <Image src="/fotos/dusk_sea.jpg" alt="" aria-hidden fill sizes="100vw" className="object-cover" />
+      <div aria-hidden="true" className="absolute inset-0 bg-ink/80" />
+
+      <div className="fx-up relative mx-auto flex w-full max-w-[600px] flex-col gap-6">
+        <div>
+          <p className="text-[12px] font-semibold uppercase tracking-[3px] text-amber">{balance ? 'Saldo de tu reserva' : paidFull ? 'Reserva pagada' : 'Pagar mi reserva'}</p>
+          <h1 className="mt-3 font-display text-[clamp(38px,4.4vw,56px)] font-medium leading-none">
+            {paidFull ? '¡Tu reserva está pagada!' : !payable ? 'Este link ya no está activo' : balance ? `Hola, ${b.guest_first_name}` : `¡Ya casi, ${b.guest_first_name}!`}
+          </h1>
+          <p className="mt-3 text-[16px] leading-relaxed text-sub">
+            {paidFull
+              ? 'No queda nada por pagar. Te esperamos.'
+              : !payable
+                ? b.status === 'cancelled'
+                  ? 'Esta reserva fue cancelada.'
+                  : 'El plazo para pagar terminó y las fechas se liberaron. Escríbenos y vemos si siguen disponibles.'
+                : balance
+                  ? 'Puedes pagar el saldo ahora con Mercado Pago, o al llegar.'
+                  : opt.deposit
+                    ? 'Elige si dejas un abono para asegurar tus fechas o pagas el total de una vez.'
+                    : 'Paga con Mercado Pago y tu reserva queda confirmada al instante.'}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 rounded-[18px] border border-cream/12 bg-surface/90 p-5 backdrop-blur-md md:p-6">
+          <div><p className="text-[11px] uppercase tracking-[2px] text-muted">Código</p><p className="mt-1 text-[17px] font-bold text-amber">{b.code}</p></div>
+          <div><p className="text-[11px] uppercase tracking-[2px] text-muted">Cabaña</p><p className="mt-1 text-[17px] font-semibold">{b.cabins.name}</p></div>
+          <div><p className="text-[11px] uppercase tracking-[2px] text-muted">Fechas</p><p className="mt-1 text-[17px] font-semibold">{formatDateShort(b.check_in)} → {formatDateShort(b.check_out)}</p><p className="text-[13px] text-muted">{nightsText(b.nights)}</p></div>
+          <div>
+            <p className="text-[11px] uppercase tracking-[2px] text-muted">Total</p>
+            <p className="mt-1 text-[17px] font-semibold">{formatCLP(b.total)}</p>
+            {b.amount_paid > 0 && <p className="text-[13px] text-[#A7E3BC]">Pagado {formatCLP(b.amount_paid)}</p>}
+          </div>
+        </div>
+
+        {error && <p role="alert" className="rounded-xl border border-[#e07a6a]/50 bg-[#e07a6a]/10 px-4 py-3 text-sm text-[#f3b9ae]">{error}</p>}
+
+        {payable && (
+          <form action={payLinkAction.bind(null, b.id)} className="flex flex-col gap-4 rounded-[18px] border border-cream/12 bg-surface/90 p-5 backdrop-blur-md md:p-6">
+            <PayChoices
+              total={b.total}
+              choices={opt.choices.map((c) => ({
+                kind: c.kind,
+                amount: c.amount,
+                title: c.kind === 'deposit' ? c.label : c.kind === 'balance' ? 'Saldo' : opt.deposit ? 'Pagar el total' : 'Total',
+                hint:
+                  c.kind === 'deposit'
+                    ? `Asegura tus fechas. El resto (${formatCLP(b.total - c.amount)}) se paga al llegar.`
+                    : c.kind === 'balance'
+                      ? 'Y tu reserva queda pagada completa.'
+                      : opt.deposit
+                        ? 'En un solo pago y listo.'
+                        : 'Tu reserva queda confirmada al instante.',
+              }))}
+            />
+            {deadline && <p className="text-[14px] text-amber-light">Guardamos tus fechas hasta el {deadline}.</p>}
+            <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] text-muted">
+              <span>Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.</span>
+              <MercadoPagoLogo />
+            </div>
+          </form>
+        )}
+
+        {paidFull && (
+          <div className="flex items-center gap-3 rounded-[18px] border border-cream/12 bg-surface/90 p-5 text-[15px] text-sub">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber text-amber-ink"><IconCheck size={20} strokeWidth={2.6} /></span>
+            Pagaste {formatCLP(b.amount_paid)}. Te mandamos el comprobante por correo.
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          {(paidFull || b.status === 'confirmed') && <Link href={`/reserva/${b.id}`} className="fx-link text-amber">Ver mi reserva</Link>}
+          <a href={wa} target="_blank" rel="noreferrer" className="fx-link text-sub">¿Dudas? Escríbenos por WhatsApp</a>
+        </div>
+      </div>
+    </main>
+  )
+}
