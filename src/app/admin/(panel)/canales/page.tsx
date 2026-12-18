@@ -118,7 +118,7 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
                     <CopyField label={`2 · Pega este enlace en ${ch.name} (importar calendario)`} value={exportUrl} />
                     {feed?.last_synced_at && (
                       <p className="text-xs text-muted">
-                        Última lectura: {new Date(feed.last_synced_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' })}
+                        Última lectura: {new Date(feed.last_synced_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
                       </p>
                     )}
                   </div>

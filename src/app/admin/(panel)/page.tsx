@@ -272,7 +272,7 @@ export default async function TodayPage() {
         </Card>
       </div>
 
-      <h2 className="mb-3 text-[15px] font-semibold capitalize">{formatMonth(month)} en números</h2>
+      <h2 className="mb-3 text-[15px] font-semibold">{formatMonth(month)} en números</h2>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Ocupación" value={`${occupancy}%`} hint={`${nb.sold} de ${capacity} noches`} tone="amber" />
         <Stat label="Ingresos directos" value={formatCLP(revenue)} hint="Reservas web y manuales que llegan este mes" />
@@ -301,7 +301,7 @@ export default async function TodayPage() {
         )}
         <p className="mt-4 text-xs text-muted">
           {feeds.length
-            ? `Booking/Airbnb sincronizados ${lastSync ? new Date(lastSync).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }) : 'nunca'}.`
+            ? `Booking/Airbnb sincronizados ${lastSync ? new Date(lastSync).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : 'nunca'}.`
             : 'Booking y Airbnb aún no están conectados.'}{' '}
           <Link href="/admin/canales" className="text-amber underline underline-offset-2">Canales</Link>
         </p>

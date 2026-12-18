@@ -67,6 +67,8 @@ export async function alertChannelBlocks() {
     if (count >= STAGES.length) continue
     const minutes = (Date.now() - Date.parse(b.paid_at ?? b.created_at)) / 60_000
     if (minutes < STAGES[count]) continue
+    // Solo reservas confirmadas en las últimas 24 h: las antiguas no disparan avisos (siguen visibles en "Hoy").
+    if (minutes > 24 * 60) continue
     // Si pasó mucho tiempo (por ejemplo, la tarea estuvo detenida), se salta a la etapa que corresponde.
     let stage = count
     while (stage + 1 < STAGES.length && minutes >= STAGES[stage + 1]) stage++
