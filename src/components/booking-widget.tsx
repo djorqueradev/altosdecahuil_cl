@@ -309,18 +309,20 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
           )}
           <div className={`mt-5 grid grid-cols-2 overflow-hidden rounded-xl border transition-colors ${nudge && needDates ? 'border-amber' : 'border-cream/20'}`}>
             <button type="button" onClick={toCalendar} className="flex flex-col gap-1 border-r border-cream/20 px-3.5 py-3 text-left">
-              <span className="text-[11px] uppercase tracking-[2px] text-muted">Llegada <span className="normal-case tracking-normal">· desde {times.checkIn}</span></span>
+              <span className="text-[11px] uppercase tracking-[2px] text-muted">Llegada</span>
               <span className={`flex items-center justify-between gap-1.5 whitespace-nowrap text-[15px] ${checkIn ? 'text-cream' : 'text-sand'}`}>
                 {checkIn ? formatDate(checkIn) : 'Agregar fecha'}
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted"><path d="m6 9 6 6 6-6" /></svg>
               </span>
+              <span className="text-[12px] text-muted">desde las {times.checkIn}</span>
             </button>
             <button type="button" onClick={toCalendar} className="flex flex-col gap-1 px-3.5 py-3 text-left">
-              <span className="text-[11px] uppercase tracking-[2px] text-muted">Salida <span className="normal-case tracking-normal">· hasta {times.checkOut}</span></span>
+              <span className="text-[11px] uppercase tracking-[2px] text-muted">Salida</span>
               <span className={`flex items-center justify-between gap-1.5 whitespace-nowrap text-[15px] ${checkOut ? 'text-cream' : 'text-sand'}`}>
                 {checkOut ? formatDate(checkOut) : 'Agregar fecha'}
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted"><path d="m6 9 6 6 6-6" /></svg>
               </span>
+              <span className="text-[12px] text-muted">hasta las {times.checkOut}</span>
             </button>
             <div className="col-span-2 flex flex-col gap-1 border-t border-cream/20 px-3.5 py-3">
               <span aria-hidden="true" className="text-[11px] uppercase tracking-[2px] text-muted">Huéspedes</span>
