@@ -49,7 +49,7 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
   return (
     <div className="min-h-dvh bg-[#100E0C] text-cream md:flex">
       {/* Barra lateral (escritorio) */}
-      <aside className="hidden w-[248px] shrink-0 flex-col overflow-y-auto border-r border-cream/[0.06] bg-[#0B0A09] px-4 py-6 md:sticky md:top-0 md:flex md:h-dvh [&>*]:shrink-0">
+      <aside className="hidden w-[248px] shrink-0 flex-col overflow-y-auto border-r border-cream/[0.06] bg-[#0B0A09] [scrollbar-width:none] px-4 py-6 md:sticky md:top-0 md:flex md:h-dvh [&>*]:shrink-0">
         <Link href="/admin" className="px-2.5 leading-none">
           <LogoMark size={44} bg="#0B0A09" className="mb-3" />
           <span className="block font-display text-[26px] font-semibold">Altos de Cahuil</span>

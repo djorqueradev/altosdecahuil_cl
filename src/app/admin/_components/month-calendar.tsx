@@ -84,7 +84,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Link href={qs(addMonths(month, -1), view)} aria-label="Mes anterior" className="fx-ghost flex h-10 w-10 items-center justify-center rounded-full border border-cream/15 text-cream"><IconChevronLeft size={20} strokeWidth={2.2} /></Link>
-          <h2 className="min-w-[180px] text-center text-xl font-semibold capitalize">{formatMonth(month)}</h2>
+          <h2 className="min-w-[180px] text-center text-xl font-semibold">{formatMonth(month)}</h2>
           <Link href={qs(addMonths(month, 1), view)} aria-label="Mes siguiente" className="fx-ghost flex h-10 w-10 items-center justify-center rounded-full border border-cream/15 text-cream"><IconChevronRight size={20} strokeWidth={2.2} /></Link>
           {month !== startOfMonth(today) && <Link href={qs(startOfMonth(today), view)} className={cls.ghost}>Hoy</Link>}
         </div>
@@ -135,7 +135,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
               <div className={`grid ${single ? 'grid-cols-7' : 'grid-cols-[36px_repeat(7,minmax(0,1fr))] md:grid-cols-[52px_repeat(7,minmax(0,1fr))]'}`}>
                 {!single && <span />}
                 {week.map((d, i) => (
-                  <div key={d} className={`flex h-9 items-center justify-between px-1.5 md:px-2 ${d === today ? 'bg-amber/[0.07]' : i >= 5 && d >= today ? 'bg-cream/[0.025]' : ''} ${inMonth(d) ? '' : 'opacity-35'}`}>
+                  <div key={d} className={`flex h-9 items-center justify-between px-1.5 md:px-2 ${d === today ? 'bg-amber/[0.05]' : i >= 5 && d >= today ? 'bg-cream/[0.025]' : ''} ${inMonth(d) ? '' : 'opacity-35'}`}>
                     <span className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-semibold tabular-nums md:text-[13px] ${d === today ? 'bg-amber text-amber-ink' : d < today ? 'text-muted' : 'text-cream'}`}>
                       {Number(d.slice(8))}
                     </span>
@@ -189,7 +189,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
                             onClick={() => clickDay(c.id, d)}
                             aria-label={`${c.name}, ${formatDate(d)}${price ? `, ${formatCLP(price)}` : ''}`}
                             aria-pressed={!!selected}
-                            className={`relative border-r border-cream/[0.04] transition-colors last:border-r-0 ${past ? 'cursor-default bg-black/[0.12]' : 'hover:bg-cream/[0.05]'} ${d === today ? 'bg-amber/[0.07]' : i >= 5 && !past ? 'bg-cream/[0.025]' : ''} ${selected ? '!bg-amber/20 ring-1 ring-inset ring-amber/60' : ''} ${inMonth(d) ? '' : 'opacity-50'}`}
+                            className={`relative border-r border-cream/[0.04] transition-colors last:border-r-0 ${past ? 'cursor-default bg-black/[0.12]' : 'hover:bg-cream/[0.05]'} ${d === today ? 'bg-amber/[0.05]' : i >= 5 && !past ? 'bg-cream/[0.025]' : ''} ${selected ? '!bg-amber/20 ring-1 ring-inset ring-amber/60' : ''} ${inMonth(d) ? '' : 'opacity-50'}`}
                             style={{ gridColumn: `${2 * i + 1} / span 2`, gridRow: '1 / -1' }}
                           >
                             {single && price > 0 && !past && (
