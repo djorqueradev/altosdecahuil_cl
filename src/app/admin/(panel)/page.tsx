@@ -6,6 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { OpenDetail, QuickActions } from '../_components/clickable'
 import { KIND_BAR, KIND_LABEL, paymentState, type AdminBooking, type CalItem, type ItemKind } from '../_components/model'
 import { Badge, Card, Empty, PageHeader, Stat } from '../_components/ui'
+import { SyncButton } from '../_components/sync-button'
 import { loadOccupancy, nightsBreakdown, toAdminBooking } from '../_lib/queries'
 import type { Booking } from '@/lib/types'
 
@@ -246,6 +247,7 @@ export default async function TodayPage() {
           <Link href="/admin/canales" className="text-amber underline underline-offset-2">Canales</Link>
         </p>
       </Card>
+      <SyncButton variant="floating" lastSync={lastSync ?? null} />
     </>
   )
 }

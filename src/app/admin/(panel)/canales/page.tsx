@@ -6,6 +6,7 @@ import { env } from '@/lib/env'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { reopenCloseAction, saveFeedAction } from '../../actions'
 import { isChannelReservation } from '../../_lib/queries'
+import { SyncButton } from '../../_components/sync-button'
 import { CopyField } from '../../_components/copy-field'
 import { Flash } from '../../_components/flash'
 import { Badge, Card, PageHeader, cls } from '../../_components/ui'
@@ -43,6 +44,7 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
     db.from('open_dates').select('id, cabin_id, start_date, end_date, created_at').gte('end_date', today).order('start_date'),
   ])
   const site = env.siteUrl()
+  const lastSync = (feeds ?? []).reduce<string | null>((m, f) => (f.last_synced_at && (!m || f.last_synced_at > m) ? f.last_synced_at : m), null)
   // Noches de los próximos 90 días que cada canal marca "cerradas" sin ser reservas
   const closedNights = (cabinId: string, channel: string) =>
     (ext ?? [])
@@ -55,6 +57,7 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
       <PageHeader
         title="Booking y Airbnb"
         subtitle="Las reservas se comparten entre la web, Airbnb y Booking."
+        actions={<SyncButton lastSync={lastSync} />}
       />
       <Flash sp={sp} />
 
@@ -69,7 +72,7 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
           <li>En Booking/Airbnb, <strong className="text-cream">exporta</strong> el calendario y pega ese enlace en el paso 1.</li>
           <li>Copia nuestro enlace del paso 2 y pégalo en la opción <strong className="text-cream">importar calendario</strong> de Booking/Airbnb.</li>
         </ol>
-        <p className="mt-2 text-xs text-muted">Booking y Airbnb leen nuestro calendario cada cierto tiempo (entre 30 minutos y unas horas). Nosotros leemos los suyos antes de cada reserva web y periódicamente.</p>
+        <p className="mt-2 text-xs text-muted">Booking y Airbnb leen nuestro calendario cada cierto tiempo (entre 30 minutos y unas horas). Nosotros leemos los suyos antes de cada reserva web, periódicamente, y al instante cuando tocas <strong className="text-cream">Sincronizar</strong>.</p>
       </div>
 
       <div className="flex flex-col gap-4">
@@ -109,7 +112,8 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
                         1 · Enlace que exporta {ch.name}
                         <input name="ical_url" type="url" defaultValue={feed?.ical_url ?? ''} placeholder="https://…" className={cls.input} />
                       </label>
-                      <button type="submit" className={`${cls.btnSm} self-start`}>{feed ? 'Guardar y sincronizar' : 'Conectar'}</button>
+                      {(!feed || !ok) && <button type="submit" className={`${cls.btnSm} self-start`}>{feed ? 'Guardar enlace' : 'Conectar'}</button>}
+                      {feed && ok && <button type="submit" className="fx-link self-start text-xs text-muted underline underline-offset-2">Guardar si cambiaste el enlace</button>}
                     </form>
                     <CopyField label={`2 · Pega este enlace en ${ch.name} (importar calendario)`} value={exportUrl} />
                     {feed?.last_synced_at && (

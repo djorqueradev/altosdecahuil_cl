@@ -36,10 +36,20 @@ export async function signOut() {
 export async function syncNowAction(): Promise<ActionResult> {
   await requireAdmin()
   const results = await syncChannels()
-  if (!results.length) return fail('Aún no has conectado calendarios de Booking o Airbnb (sección Canales).')
+  if (!results.length) return fail('Aún no has conectado calendarios de Booking o Airbnb (sección Booking / Airbnb).')
   const failed = results.filter((r) => !r.ok)
-  if (failed.length) return fail(`No se pudo leer ${failed.length} calendario(s): ${failed[0].error}`)
-  return done(`Sincronizado: ${results.reduce((n, r) => n + r.events, 0)} reservas de Booking/Airbnb al día.`)
+  if (failed.length) {
+    // Decimos cuál falló: "Cabaña 2 · Booking.com"
+    const { data: feeds } = await supabaseAdmin().from('channel_feeds').select('id, channel, cabins(name)').in('id', failed.map((f) => f.feedId))
+    const name = (id: string) => {
+      const f = (feeds ?? []).find((x) => x.id === id) as { channel: string; cabins: { name: string } | null } | undefined
+      return f ? `${f.cabins?.name ?? 'Cabaña'} · ${f.channel === 'booking' ? 'Booking.com' : f.channel === 'airbnb' ? 'Airbnb' : f.channel}` : 'un calendario'
+    }
+    const okN = results.length - failed.length
+    return fail(`${okN} de ${results.length} calendarios al día. No se pudo leer ${failed.map((f) => name(f.feedId)).join(', ')}: ${failed[0].error}`)
+  }
+  const events = results.reduce((n, r) => n + r.events, 0)
+  return done(`Listo: ${results.length} calendarios al día (${events} reservas de Booking y Airbnb).`)
 }
 
 // ---------------------------------------------------------------- Cotizar / disponibilidad

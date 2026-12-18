@@ -114,3 +114,9 @@ export function nightsBreakdown(items: CalItem[], from: string, to: string) {
   }
   return { byKind, sold, blocked }
 }
+
+/** Última vez que se leyó algún calendario de Booking/Airbnb (para el botón de sincronizar). */
+export async function lastChannelSync(): Promise<string | null> {
+  const { data } = await supabaseAdmin().from('channel_feeds').select('last_synced_at').order('last_synced_at', { ascending: false, nullsFirst: false }).limit(1)
+  return (data?.[0]?.last_synced_at as string | null) ?? null
+}
