@@ -1,6 +1,7 @@
 import 'server-only'
 import { todayInChile } from '@/lib/dates'
 import { sendOwnerAlert } from '@/lib/email'
+import { notifyAdmins } from '@/lib/push'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
 
@@ -55,25 +56,34 @@ export async function pendingChannelBlocks(): Promise<PendingBlock[]> {
   return out
 }
 
-/** Si 30 minutos después de confirmar alguna reserva sigue sin bloquear, avisa una vez (celular + correo). */
+/** Avisos escalonados si alguna reserva sigue sin bloquear: a los 5 y 15 min al celular; a los 30, celular y correo. */
+const STAGES = [5, 15, 30]
+
 export async function alertChannelBlocks() {
-  const limit = Date.now() - 30 * 60_000
   let sent = 0
   for (const p of await pendingChannelBlocks()) {
     const b = p.booking
-    if (b.channel_alerted_at) continue
-    const since = Date.parse(b.paid_at ?? b.created_at)
-    if (!(since < limit)) continue
+    const count = b.channel_alert_count ?? (b.channel_alerted_at ? STAGES.length : 0)
+    if (count >= STAGES.length) continue
+    const minutes = (Date.now() - Date.parse(b.paid_at ?? b.created_at)) / 60_000
+    if (minutes < STAGES[count]) continue
+    // Si pasó mucho tiempo (por ejemplo, la tarea estuvo detenida), se salta a la etapa que corresponde.
+    let stage = count
+    while (stage + 1 < STAGES.length && minutes >= STAGES[stage + 1]) stage++
+
     const names = p.missing.map((m) => NAME[m]).join(' y ')
     const who = `${b.guest_first_name} ${b.guest_last_name === '-' ? '' : b.guest_last_name}`.trim()
-    await sendOwnerAlert(
-      `Falta bloquear en ${names}: ${who} (${b.cabins?.name ?? 'cabaña'})`,
-      `La reserva de ${who} (${b.check_in} → ${b.check_out}) todavía no aparece bloqueada en ${names}. Para que no la reserven por allá, fuérzalo ahora: ${p.links
-        .map((l) => `${NAME[l.channel]}: ${l.steps}`)
-        .join(' · ')}. El panel lo marca solo cuando ya esté bloqueada.`,
-      b,
-    ).catch((e) => console.error(e))
-    await supabaseAdmin().from('bookings').update({ channel_alerted_at: new Date().toISOString() }).eq('id', b.id)
+    const mins = STAGES[stage]
+    const how = p.links.map((l) => `${NAME[l.channel]}: ${l.steps}`).join(' · ')
+    const title = `${stage === STAGES.length - 1 ? 'URGENTE · ' : ''}${mins} min sin bloquear en ${names}: ${who}`
+    const body = `${b.cabins?.name ?? 'Cabaña'}, ${b.check_in} → ${b.check_out}. Fuérzalo ahora: ${how}.`
+    if (stage === STAGES.length - 1) await sendOwnerAlert(title, `${body} El panel lo marca solo cuando ya esté bloqueada.`, b).catch((e) => console.error(e))
+    else await notifyAdmins({ title, body, url: '/admin', tag: `bloqueo-${b.id}` })
+
+    const now = new Date().toISOString()
+    const { error } = await supabaseAdmin().from('bookings').update({ channel_alert_count: stage + 1, channel_alerted_at: now }).eq('id', b.id)
+    // Si aún no existe la columna del contador, se marca como avisada para no repetir cada minuto.
+    if (error) await supabaseAdmin().from('bookings').update({ channel_alerted_at: now }).eq('id', b.id)
     sent++
   }
   return sent

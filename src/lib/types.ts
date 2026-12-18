@@ -60,6 +60,7 @@ export type Booking = {
   airbnb_blocked_at?: string | null
   booking_blocked_at?: string | null
   channel_alerted_at?: string | null
+  channel_alert_count?: number | null
   payment_method: string | null
   internal_notes: string | null
   send_emails?: boolean
