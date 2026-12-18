@@ -105,7 +105,7 @@ export async function sendBookingConfirmed(b: Booking, cabinName: string) {
       notifyAdmins({
         title: `Nueva reserva web · ${cabin.name}`,
         body: `${b.guest_first_name} ${b.guest_last_name === '-' ? '' : b.guest_last_name}`.trim() + ` · ${stayText(b)} · ${formatCLP(b.amount_paid || b.total)}`,
-        url: '/admin/reservas',
+        url: '/admin', // en "Hoy" aparece para forzar el bloqueo en Airbnb/Booking
         tag: `reserva-${b.id}`,
       }),
     ])

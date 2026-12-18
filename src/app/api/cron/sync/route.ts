@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { alertChannelBlocks } from '@/lib/channel-blocks'
 import { runScheduledEmails } from '@/lib/email'
 import { env } from '@/lib/env'
 import { expirePendingBookings, syncChannels } from '@/lib/sync'
@@ -16,5 +17,6 @@ export async function GET(req: Request) {
   const expired = await expirePendingBookings()
   const results = await syncChannels()
   const emails = await runScheduledEmails().catch((e) => ({ error: String(e) }))
-  return NextResponse.json({ ok: true, expired, results, emails })
+  const channelAlerts = await alertChannelBlocks().catch((e) => String(e))
+  return NextResponse.json({ ok: true, expired, results, emails, channelAlerts })
 }

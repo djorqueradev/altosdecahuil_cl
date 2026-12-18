@@ -46,6 +46,8 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
 
     const minDate = addDays(todayInChile(), -1)
     let events = parseICS(text).filter((e) => e.end >= minDate)
+    // ¿Este canal ya bloqueó las fechas de nuestras reservas web/manuales? (sus noches aparecen como no disponibles)
+    if (feed.channel === 'airbnb' || feed.channel === 'booking') await markChannelBlocks(feed, events).catch((e) => console.error('markChannelBlocks', e))
 
     // Los canales nos devuelven nuestras propias reservas/bloqueos (los importan desde nuestra web):
     // se descartan los que coinciden exactamente con algo que ya tenemos, para no reenviarlos al otro canal.
@@ -138,4 +140,33 @@ export async function expirePendingBookings() {
   if (error) throw error
   if (data?.length) await sendAbandonedEmails(data).catch((e) => console.error(e))
   return data?.length ?? 0
+}
+
+/** Marca las reservas propias cuyas noches (de hoy en adelante) ya aparecen ocupadas en el calendario del canal. */
+async function markChannelBlocks(feed: Feed, events: { start: string; end: string }[]) {
+  const col = feed.channel === 'airbnb' ? 'airbnb_blocked_at' : 'booking_blocked_at'
+  const db = supabaseAdmin()
+  const today = todayInChile()
+  const { data, error } = await db
+    .from('bookings')
+    .select('id, check_in, check_out')
+    .eq('cabin_id', feed.cabin_id)
+    .eq('status', 'confirmed')
+    .in('source', ['direct', 'manual'])
+    .gt('check_out', today)
+    .is(col, null)
+  if (error || !data?.length) return
+  const covered = (d: string) => events.some((e) => e.start <= d && e.end > d)
+  const done: string[] = []
+  for (const b of data) {
+    let ok = true
+    for (let d = b.check_in > today ? b.check_in : today; d < b.check_out; d = addDays(d, 1)) {
+      if (!covered(d)) {
+        ok = false
+        break
+      }
+    }
+    if (ok) done.push(b.id)
+  }
+  if (done.length) await db.from('bookings').update({ [col]: new Date().toISOString() }).in('id', done)
 }

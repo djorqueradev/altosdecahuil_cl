@@ -67,6 +67,8 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
   const deposit = b.amount_paid === 0 && b.deposit_amount && b.deposit_amount < b.total ? b.deposit_amount : null
   const linkAmount = b.amount_paid > 0 ? `el saldo de ${formatCLP(balance)}` : deposit ? `un abono de ${formatCLP(deposit)} o el total de ${formatCLP(b.total)}` : `el total de ${formatCLP(b.total)}`
   const METHOD = (id: string) => (id === 'mercadopago' ? 'Mercado Pago' : PAYMENT_METHODS.find((m) => m.id === id)?.label ?? id)
+  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' })
+  const shortTime = (iso: string) => new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   const KIND: Record<string, string> = { deposit: 'Abono', full: 'Total', balance: 'Saldo', manual: 'Pago', adjust: 'Corrección' }
   const name = `${b.guest_first_name} ${clean(b.guest_last_name)}`.trim()
   const phone = clean(b.guest_phone)
@@ -151,6 +153,11 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
             <div className="rounded-xl bg-ink p-3"><p className="text-[11px] text-muted">Pagado</p><p className="mt-1 font-bold tabular-nums text-[#A7E3BC]">{formatCLP(b.amount_paid)}</p></div>
             <div className="rounded-xl bg-ink p-3"><p className="text-[11px] text-muted">Saldo</p><p className={`mt-1 font-bold tabular-nums ${balance ? 'text-amber-light' : ''}`}>{formatCLP(balance)}</p></div>
           </div>
+          {b.status === 'confirmed' && (b.source === 'direct' || b.source === 'manual') && b.check_out > todayStr && ('airbnb_blocked_at' in b || 'booking_blocked_at' in b) && (
+            <p className="text-xs text-muted">
+              Bloqueo en otros canales: Airbnb {b.airbnb_blocked_at ? `✓ ${shortTime(b.airbnb_blocked_at)}` : '⏳ pendiente'} · Booking {b.booking_blocked_at ? `✓ ${shortTime(b.booking_blocked_at)}` : '⏳ pendiente'}
+            </p>
+          )}
           {b.payment_method && <p className="text-xs text-muted">Medio: {PAYMENT_METHODS.find((m) => m.id === b.payment_method)?.label ?? b.payment_method}{b.mp_payment_id ? ` · Mercado Pago #${b.mp_payment_id}` : ''}</p>}
 
           {held && (

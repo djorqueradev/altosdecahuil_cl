@@ -244,6 +244,8 @@ export async function changeBookingDatesAction(id: string, checkIn: string, chec
     })
     .eq('id', id)
   if (error) return fail(error.message.includes('overlap') || error.code === '23P01' ? 'Esas fechas se cruzan con otra reserva.' : error.message)
+  // Fechas nuevas: Airbnb y Booking tienen que volver a bloquearlas.
+  await db.from('bookings').update({ airbnb_blocked_at: null, booking_blocked_at: null, channel_alerted_at: null }).eq('id', id)
   let msg = `Fechas cambiadas: ${formatDateShort(checkIn)} – ${formatDateShort(checkOut)}.`
   const diff = total - b.amount_paid
   if (b.amount_paid > 0 && diff > 0) msg += ` Queda un saldo de $${diff.toLocaleString('es-CL')}.`

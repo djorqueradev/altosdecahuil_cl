@@ -8,6 +8,7 @@ import { KIND_BAR, KIND_LABEL, paymentState, type AdminBooking, type CalItem, ty
 import { Badge, Card, Empty, PageHeader, Stat } from '../_components/ui'
 import { SyncButton } from '../_components/sync-button'
 import { PushToggle } from '../_components/push-toggle'
+import { pendingChannelBlocks } from '@/lib/channel-blocks'
 import { loadOccupancy, nightsBreakdown, toAdminBooking } from '../_lib/queries'
 import type { Booking } from '@/lib/types'
 
@@ -76,6 +77,7 @@ export default async function TodayPage() {
   const directShare = nb.sold ? Math.round((((nb.byKind.direct ?? 0) + (nb.byKind.manual ?? 0)) / nb.sold) * 100) : 0
 
   const feeds = feedsRes.data ?? []
+  const toBlock = await pendingChannelBlocks().catch(() => [])
   const lastSync = feeds.map((f) => f.last_synced_at).filter(Boolean).sort().pop()
   const feedErrors = feeds.filter((f) => f.last_status && f.last_status !== 'ok').length
 
@@ -107,6 +109,41 @@ export default async function TodayPage() {
         actions={<QuickActions />}
       />
       <PushToggle compact />
+
+      {toBlock.length > 0 && (
+        <div className="mb-6 rounded-2xl border border-amber/35 bg-amber/[0.06] p-4 md:p-5">
+          <p className="font-semibold text-amber-light">Por bloquear en Airbnb / Booking ({toBlock.length})</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-sub">
+            Estas reservas web todavía no aparecen bloqueadas allá (leen nuestro calendario cada 1–4 horas). Para no esperar, abre el canal y fuerza la lectura: tarda segundos. Se marca sola cuando ya esté bloqueada.
+          </p>
+          <ul className="mt-3 flex flex-col gap-2.5">
+            {toBlock.map(({ booking: b, links }) => (
+              <li key={b.id} className="flex flex-col gap-2.5 rounded-xl bg-surface p-3.5 md:flex-row md:items-center md:justify-between">
+                <div className="min-w-0 text-sm">
+                  <p className="font-semibold">
+                    {b.guest_first_name} {b.guest_last_name === '-' ? '' : b.guest_last_name} · {b.cabins?.name}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {formatDate(b.check_in)} → {formatDate(b.check_out)}
+                    {b.airbnb_blocked_at ? ' · Airbnb ✓' : ''}
+                    {b.booking_blocked_at ? ' · Booking ✓' : ''}
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2 md:items-end">
+                  {links.map((l) => (
+                    <div key={l.channel} className="flex flex-col gap-0.5 md:items-end">
+                      <a href={l.url} target="_blank" rel="noreferrer" className="fx-btn inline-flex h-9 items-center justify-center rounded-full bg-amber px-4 text-[13px] font-bold text-amber-ink">
+                        Abrir {l.channel === 'airbnb' ? 'Airbnb' : 'Booking'} ↗
+                      </a>
+                      <span className="text-[11px] text-muted">{l.steps}</span>
+                    </div>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {((alertsRes.count ?? 0) > 0 || feedErrors > 0 || waiting.length > 0) && (
         <div className="mb-6 flex flex-col gap-2">

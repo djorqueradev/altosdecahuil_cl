@@ -56,6 +56,10 @@ export type Booking = {
   amount_paid: number
   /** Abono propuesto para el link de pago (null = solo total/saldo). */
   deposit_amount?: number | null
+  /** Cuándo vimos que Airbnb / Booking ya bloquearon estas fechas (null = todavía no). */
+  airbnb_blocked_at?: string | null
+  booking_blocked_at?: string | null
+  channel_alerted_at?: string | null
   payment_method: string | null
   internal_notes: string | null
   send_emails?: boolean
