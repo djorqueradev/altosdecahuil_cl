@@ -6,7 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 
 type Feed = { id: string; cabin_id: string; channel: 'booking' | 'airbnb' | 'hospitable'; ical_url: string; last_synced_at: string | null }
 
-export type SyncResult = { feedId: string; channel: string; ok: boolean; events: number; error?: string }
+export type SyncResult = { feedId: string; channel: string; ok: boolean; events: number; error?: string; skipped?: boolean }
 
 /**
  * ¿Es una reserva o solo un cierre manual? Airbnb lo indica ("Reserved" vs "Not available");
@@ -22,6 +22,18 @@ function isReservationEvent(channel: Feed['channel'], summary: string, start: st
 async function syncFeed(feed: Feed): Promise<SyncResult> {
   const db = supabaseAdmin()
   const startedAt = new Date().toISOString()
+
+  // Candado por calendario: si otra sincronización (cada 5 min, correo o botón) ya lo está leyendo,
+  // esta se salta, así nunca se pisan ni mandan dos veces el mismo aviso. Vence solo en 45 s.
+  const { data: got, error: lockErr } = await db
+    .from('channel_feeds')
+    .update({ sync_lock_until: new Date(Date.now() + 45_000).toISOString() })
+    .eq('id', feed.id)
+    .or(`sync_lock_until.is.null,sync_lock_until.lt.${startedAt}`)
+    .select('id')
+  if (!lockErr && !got?.length) return { feedId: feed.id, channel: feed.channel, ok: true, events: 0, skipped: true }
+  const locked = !lockErr
+
   try {
     const res = await fetch(feed.ical_url, {
       headers: { 'User-Agent': 'AltosDeCahuil-CalendarSync/1.0' },
@@ -46,13 +58,25 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
       events = events.filter((e) => !mine.has(`${e.start}|${e.end}`) && !/altosdecahuil/i.test(e.uid))
     }
 
+    // "Eco": una reserva de otro canal que nosotros le publicamos a este y que vuelve en su calendario
+    // con las mismas fechas (Booking marca todo como "CLOSED"). No es una reserva nueva: se guarda como cierre.
+    const { data: others } = await db
+      .from('external_events')
+      .select('start_date, end_date')
+      .eq('cabin_id', feed.cabin_id)
+      .neq('channel', feed.channel)
+      .eq('is_reservation', true)
+      .gte('end_date', minDate)
+    const otherRes = new Set((others ?? []).map((o) => `${o.start_date}|${o.end_date}`))
+    const isRes = (e: (typeof events)[number]) => isReservationEvent(feed.channel, e.summary, e.start, e.end) && !otherRes.has(`${e.start}|${e.end}`)
+
     // Reservas que aparecen por primera vez (no en la primera lectura del calendario): aviso al celular.
     let fresh: typeof events = []
     if (events.length && feed.last_synced_at) {
       const { data: known } = await db.from('external_events').select('uid').eq('feed_id', feed.id)
       const seen = new Set((known ?? []).map((k) => k.uid))
       const today = todayInChile()
-      fresh = events.filter((e) => !seen.has(e.uid) && e.end > today && isReservationEvent(feed.channel, e.summary, e.start, e.end)).slice(0, 5)
+      fresh = events.filter((e) => !seen.has(e.uid) && e.end > today && isRes(e)).slice(0, 5)
     }
 
     if (events.length) {
@@ -65,7 +89,7 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
           start_date: e.start,
           end_date: e.end,
           summary: e.summary.slice(0, 200),
-          is_reservation: isReservationEvent(feed.channel, e.summary, e.start, e.end),
+          is_reservation: isRes(e),
           last_seen_at: startedAt,
         })),
         { onConflict: 'feed_id,uid' },
@@ -89,6 +113,8 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
     const msg = e instanceof Error ? e.message : String(e)
     await db.from('channel_feeds').update({ last_synced_at: startedAt, last_status: `error: ${msg}`.slice(0, 300) }).eq('id', feed.id)
     return { feedId: feed.id, channel: feed.channel, ok: false, events: 0, error: msg }
+  } finally {
+    if (locked) await db.from('channel_feeds').update({ sync_lock_until: null }).eq('id', feed.id)
   }
 }
 
