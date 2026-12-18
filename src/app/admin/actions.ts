@@ -589,3 +589,18 @@ export async function pushDevicesAction(): Promise<{ device: string | null; admi
   const { data } = await supabaseAdmin().from('push_subscriptions').select('device, admin_email, created_at').order('created_at')
   return data ?? []
 }
+
+/**
+ * Sincronización automática mientras el panel está abierto (cada minuto, al abrir o volver a la app).
+ * El servidor lee como máximo una vez por minuto aunque haya varios celulares abiertos.
+ */
+export async function autoSyncAction(): Promise<{ ran: boolean }> {
+  await requireAdmin()
+  const { data } = await supabaseAdmin().from('channel_feeds').select('last_synced_at')
+  const feeds = data ?? []
+  if (!feeds.length) return { ran: false }
+  const newest = feeds.reduce((m, f) => Math.max(m, f.last_synced_at ? Date.parse(f.last_synced_at) : 0), 0)
+  if (Date.now() - newest < 60_000) return { ran: false }
+  await syncChannels()
+  return { ran: true }
+}

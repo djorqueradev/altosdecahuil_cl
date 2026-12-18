@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 import { IconBan, IconCalendar, IconList, IconLogout, IconSync, IconUsers } from '@/components/icons'
 import { syncNowAction } from '../actions'
+import { AutoSync } from './auto-sync'
 import { useAdmin } from './admin-provider'
 
 function IconToday(p: { size?: number; className?: string }) {
@@ -48,6 +49,7 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
 
   return (
     <div className="min-h-dvh bg-[#100E0C] text-cream md:flex">
+      <AutoSync />
       {/* Barra lateral (escritorio) */}
       <aside className="hidden w-[248px] shrink-0 flex-col overflow-y-auto border-r border-cream/[0.06] bg-[#0B0A09] [scrollbar-width:none] px-4 py-6 md:sticky md:top-0 md:flex md:h-dvh [&>*]:shrink-0">
         <Link href="/admin" className="px-2.5 leading-none">
