@@ -1,0 +1,17 @@
+{
+  "name": "Altos de Cahuil · Panel",
+  "short_name": "Panel Altos",
+  "description": "Reservas, calendario y avisos de Altos de Cahuil",
+  "id": "/admin",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#100E0C",
+  "theme_color": "#0B0A09",
+  "lang": "es-CL",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

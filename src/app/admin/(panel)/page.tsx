@@ -7,6 +7,7 @@ import { OpenDetail, QuickActions } from '../_components/clickable'
 import { KIND_BAR, KIND_LABEL, paymentState, type AdminBooking, type CalItem, type ItemKind } from '../_components/model'
 import { Badge, Card, Empty, PageHeader, Stat } from '../_components/ui'
 import { SyncButton } from '../_components/sync-button'
+import { PushToggle } from '../_components/push-toggle'
 import { loadOccupancy, nightsBreakdown, toAdminBooking } from '../_lib/queries'
 import type { Booking } from '@/lib/types'
 
@@ -105,6 +106,7 @@ export default async function TodayPage() {
         subtitle={<span className="capitalize">{formatDateFull(today)}</span>}
         actions={<QuickActions />}
       />
+      <PushToggle compact />
 
       {((alertsRes.count ?? 0) > 0 || feedErrors > 0 || waiting.length > 0) && (
         <div className="mb-6 flex flex-col gap-2">

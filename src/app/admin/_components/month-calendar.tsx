@@ -83,9 +83,9 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
       {/* Barra de herramientas */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Link href={qs(addMonths(month, -1), view)} aria-label="Mes anterior" className={`${cls.ghost} w-10 px-0`}><IconChevronLeft size={16} strokeWidth={2.2} /></Link>
-          <h2 className="min-w-[170px] text-center text-lg font-semibold">{formatMonth(month)}</h2>
-          <Link href={qs(addMonths(month, 1), view)} aria-label="Mes siguiente" className={`${cls.ghost} w-10 px-0`}><IconChevronRight size={16} strokeWidth={2.2} /></Link>
+          <Link href={qs(addMonths(month, -1), view)} aria-label="Mes anterior" className="fx-ghost flex h-10 w-10 items-center justify-center rounded-full border border-cream/15 text-cream"><IconChevronLeft size={20} strokeWidth={2.2} /></Link>
+          <h2 className="min-w-[180px] text-center text-xl font-semibold capitalize">{formatMonth(month)}</h2>
+          <Link href={qs(addMonths(month, 1), view)} aria-label="Mes siguiente" className="fx-ghost flex h-10 w-10 items-center justify-center rounded-full border border-cream/15 text-cream"><IconChevronRight size={20} strokeWidth={2.2} /></Link>
           {month !== startOfMonth(today) && <Link href={qs(startOfMonth(today), view)} className={cls.ghost}>Hoy</Link>}
         </div>
         <div role="tablist" aria-label="Vista" className="flex gap-1 rounded-xl bg-surface p-1">
@@ -104,12 +104,15 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
       </div>
 
       {/* Ocupación del mes */}
-      <div className="flex flex-wrap gap-2">
+      <div className={`grid gap-2 ${occ.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} sm:flex sm:flex-wrap`}>
         {occ.map((o) => (
-          <div key={o.cabin.id} className="flex items-center gap-3 rounded-xl bg-surface px-3.5 py-2 text-[13px]">
-            <span className="font-semibold">{o.cabin.name}</span>
-            <span className="h-1.5 w-24 overflow-hidden rounded-full bg-surface-2"><span className="block h-full rounded-full bg-amber" style={{ width: `${Math.min(100, o.pct)}%` }} /></span>
-            <span className="tabular-nums text-sub">{o.pct}% · {o.nights} noches</span>
+          <div key={o.cabin.id} className="flex flex-col gap-1.5 rounded-xl bg-surface px-3.5 py-2.5 text-[13px] sm:flex-row sm:items-center sm:gap-3">
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="font-semibold">{o.cabin.name}</span>
+              <span className="tabular-nums text-sub sm:hidden">{o.pct}%</span>
+            </span>
+            <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2 sm:w-24"><span className="block h-full rounded-full bg-amber" style={{ width: `${Math.min(100, o.pct)}%` }} /></span>
+            <span className="text-xs tabular-nums text-muted sm:text-[13px] sm:text-sub"><span className="hidden sm:inline">{o.pct}% · </span>{o.nights} {o.nights === 1 ? 'noche' : 'noches'}</span>
           </div>
         ))}
       </div>
@@ -131,9 +134,9 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
               {/* Números de día */}
               <div className={`grid ${single ? 'grid-cols-7' : 'grid-cols-[36px_repeat(7,minmax(0,1fr))] md:grid-cols-[52px_repeat(7,minmax(0,1fr))]'}`}>
                 {!single && <span />}
-                {week.map((d) => (
-                  <div key={d} className={`flex h-8 items-center justify-between px-2 ${inMonth(d) ? '' : 'opacity-35'}`}>
-                    <span className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-semibold tabular-nums ${d === today ? 'bg-amber text-amber-ink' : d < today ? 'text-muted' : 'text-cream'}`}>
+                {week.map((d, i) => (
+                  <div key={d} className={`flex h-9 items-center justify-between px-1.5 md:px-2 ${d === today ? 'bg-amber/[0.07]' : i >= 5 && d >= today ? 'bg-cream/[0.025]' : ''} ${inMonth(d) ? '' : 'opacity-35'}`}>
+                    <span className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-semibold tabular-nums md:text-[13px] ${d === today ? 'bg-amber text-amber-ink' : d < today ? 'text-muted' : 'text-cream'}`}>
                       {Number(d.slice(8))}
                     </span>
                   </div>
@@ -160,16 +163,16 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
                 return (
                   <div key={c.id} className={`grid ${single ? 'grid-cols-1' : 'grid-cols-[36px_minmax(0,1fr)] md:grid-cols-[52px_minmax(0,1fr)]'} ${!single && c !== lanes[lanes.length - 1] ? '' : 'pb-1'}`}>
                     {!single && (
-                      <span title={c.name} className="flex items-center justify-center border-r border-cream/[0.04] text-[10px] font-bold uppercase tracking-[0.5px] text-muted md:text-[11px]">
-                        {shortName(c.name)}
+                      <span title={c.name} className="flex items-center justify-center border-r border-cream/[0.04]">
+                        <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.5px] text-sub md:text-[11px]">{shortName(c.name)}</span>
                       </span>
                     )}
                     <div
                       className="relative grid"
                       style={{
                         gridTemplateColumns: 'repeat(14, minmax(0, 1fr))',
-                        gridTemplateRows: single ? `repeat(${rows}, 32px) minmax(44px, 1fr)` : `repeat(${rows}, 30px)`,
-                        minHeight: single ? 96 : 34,
+                        gridTemplateRows: single ? `repeat(${rows}, 34px) minmax(48px, 1fr)` : `repeat(${rows}, 34px)`,
+                        minHeight: single ? 100 : 38,
                       }}
                     >
                       {/* Fondo: un botón por día (seleccionar noches) */}
@@ -186,11 +189,11 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
                             onClick={() => clickDay(c.id, d)}
                             aria-label={`${c.name}, ${formatDate(d)}${price ? `, ${formatCLP(price)}` : ''}`}
                             aria-pressed={!!selected}
-                            className={`relative border-r border-cream/[0.04] transition-colors last:border-r-0 ${past ? 'cursor-default bg-black/15' : 'hover:bg-cream/[0.04]'} ${selected ? '!bg-amber/20 ring-1 ring-inset ring-amber/60' : ''} ${inMonth(d) ? '' : 'opacity-50'}`}
+                            className={`relative border-r border-cream/[0.04] transition-colors last:border-r-0 ${past ? 'cursor-default bg-black/[0.12]' : 'hover:bg-cream/[0.05]'} ${d === today ? 'bg-amber/[0.07]' : i >= 5 && !past ? 'bg-cream/[0.025]' : ''} ${selected ? '!bg-amber/20 ring-1 ring-inset ring-amber/60' : ''} ${inMonth(d) ? '' : 'opacity-50'}`}
                             style={{ gridColumn: `${2 * i + 1} / span 2`, gridRow: '1 / -1' }}
                           >
                             {single && price > 0 && !past && (
-                              <span className="absolute bottom-1.5 right-2 text-[11px] font-medium tabular-nums text-muted">{formatCLP(price).replace('$', '$ ')}</span>
+                              <span className="absolute bottom-1.5 right-1.5 text-[10px] font-medium tabular-nums text-muted/80 md:right-2 md:text-[11px]">{formatCLP(price)}</span>
                             )}
                           </button>
                         )
@@ -204,10 +207,15 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
                             type="button"
                             onClick={() => (it.bookingId && bookingById[it.bookingId] ? openBooking(bookingById[it.bookingId]) : openItem(it, c.name))}
                             title={`${it.label} · ${KIND_LABEL[it.kind]} · ${formatDate(it.start)} → ${formatDate(it.end)}`}
-                            className={`fx-bar relative z-10 my-[3px] flex min-w-0 items-center overflow-hidden px-2 text-left text-[12px] font-semibold leading-none ${KIND_BAR[it.kind]} ${contL ? 'rounded-l-none' : 'rounded-l-lg'} ${contR ? 'rounded-r-none' : 'rounded-r-lg'} ${past ? 'opacity-55' : ''}`}
+                            className={`fx-bar relative z-10 my-1 flex min-w-0 items-center overflow-hidden px-1.5 text-left text-[11px] font-semibold leading-none shadow-[0_1px_2px_rgba(0,0,0,.35)] md:px-2.5 md:text-[12.5px] ${KIND_BAR[it.kind]} ${contL ? 'rounded-l-none' : 'rounded-l-md'} ${contR ? 'rounded-r-none' : 'rounded-r-md'} ${past ? 'opacity-50' : ''}`}
                             style={{ gridColumn: `${s} / ${e}`, gridRow: row + 1 }}
                           >
-                            <span className="truncate">{e - s >= 2 ? it.label : ''}</span>
+                            {e - s >= 2 && (
+                              <>
+                                <span className="truncate md:hidden">{it.label.split(' ')[0]}</span>
+                                <span className="hidden truncate md:inline">{it.label}</span>
+                              </>
+                            )}
                           </button>
                         )
                       })}
@@ -221,8 +229,8 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
       </div>
 
       {/* Leyenda / filtros */}
-      <div className="flex flex-wrap items-center gap-2 text-[12px]">
-        <span className="mr-1 text-muted">Mostrar:</span>
+      <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 text-[12px] [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
+        <span className="mr-1 shrink-0 text-muted">Mostrar:</span>
         {(Object.keys(KIND_LABEL) as ItemKind[]).map((k) => {
           const off = hidden.includes(k)
           return (
@@ -231,7 +239,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
               type="button"
               aria-pressed={!off}
               onClick={() => setHidden((h) => (off ? h.filter((x) => x !== k) : [...h, k]))}
-              className={`flex min-h-8 items-center gap-2 rounded-full border px-3 font-semibold transition-opacity ${off ? 'border-cream/10 opacity-45' : 'border-cream/15'}`}
+              className={`flex min-h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 font-semibold transition-opacity ${off ? 'border-cream/10 opacity-45' : 'border-cream/15'}`}
             >
               <span aria-hidden="true" className={`h-3 w-3 rounded ${KIND_BAR[k]}`} />
               {KIND_LABEL[k]}
@@ -239,7 +247,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
           )
         })}
       </div>
-      <p className="text-xs text-muted">Toca un día para empezar a seleccionar noches y luego el último día: podrás crear una reserva, bloquear o abrir fechas cerradas. Toca una barra para ver el detalle.</p>
+      <p className="text-xs leading-relaxed text-muted">Toca un día para empezar a seleccionar noches y luego el último día: podrás crear una reserva, bloquear o abrir fechas cerradas. Toca una barra para ver el detalle.</p>
 
       {/* Barra de acción de la selección */}
       {sel && selCabin && (

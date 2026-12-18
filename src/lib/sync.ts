@@ -1,10 +1,10 @@
 import 'server-only'
-import { sendAbandonedEmails } from '@/lib/email'
+import { notifyChannelBooking, sendAbandonedEmails } from '@/lib/email'
 import { addDays, todayInChile } from '@/lib/dates'
 import { parseICS } from '@/lib/ical'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
-type Feed = { id: string; cabin_id: string; channel: 'booking' | 'airbnb' | 'hospitable'; ical_url: string }
+type Feed = { id: string; cabin_id: string; channel: 'booking' | 'airbnb' | 'hospitable'; ical_url: string; last_synced_at: string | null }
 
 export type SyncResult = { feedId: string; channel: string; ok: boolean; events: number; error?: string }
 
@@ -46,6 +46,15 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
       events = events.filter((e) => !mine.has(`${e.start}|${e.end}`) && !/altosdecahuil/i.test(e.uid))
     }
 
+    // Reservas que aparecen por primera vez (no en la primera lectura del calendario): aviso al celular.
+    let fresh: typeof events = []
+    if (events.length && feed.last_synced_at) {
+      const { data: known } = await db.from('external_events').select('uid').eq('feed_id', feed.id)
+      const seen = new Set((known ?? []).map((k) => k.uid))
+      const today = todayInChile()
+      fresh = events.filter((e) => !seen.has(e.uid) && e.end > today && isReservationEvent(feed.channel, e.summary, e.start, e.end)).slice(0, 5)
+    }
+
     if (events.length) {
       const { error } = await db.from('external_events').upsert(
         events.map((e) => ({
@@ -71,6 +80,10 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
       .from('channel_feeds')
       .update({ last_synced_at: startedAt, last_status: 'ok', last_event_count: events.length })
       .eq('id', feed.id)
+    if (fresh.length) {
+      const { data: cab } = await db.from('cabins').select('name').eq('id', feed.cabin_id).maybeSingle()
+      for (const e of fresh) await notifyChannelBooking(feed.channel, cab?.name ?? 'Cabaña', e.start, e.end)
+    }
     return { feedId: feed.id, channel: feed.channel, ok: true, events: events.length }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
@@ -81,7 +94,7 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
 
 /** Sincroniza los calendarios de Booking/Airbnb (de una cabaña o de todas). */
 export async function syncChannels(cabinId?: string): Promise<SyncResult[]> {
-  let q = supabaseAdmin().from('channel_feeds').select('id, cabin_id, channel, ical_url')
+  let q = supabaseAdmin().from('channel_feeds').select('id, cabin_id, channel, ical_url, last_synced_at')
   if (cabinId) q = q.eq('cabin_id', cabinId)
   const { data, error } = await q
   if (error) throw error

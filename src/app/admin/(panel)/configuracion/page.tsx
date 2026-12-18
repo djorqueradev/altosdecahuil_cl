@@ -5,6 +5,7 @@ import { getSettings } from '@/lib/settings'
 import { saveCabinAction, saveSettingsAction } from '../../actions'
 import { Flash } from '../../_components/flash'
 import { Card, PageHeader, cls } from '../../_components/ui'
+import { PushToggle } from '../../_components/push-toggle'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Configuración' }
@@ -25,6 +26,10 @@ export default async function SettingsPage(props: PageProps<'/admin/configuracio
         </span>
         <span aria-hidden="true" className="text-xl text-amber">→</span>
       </Link>
+
+      <Card title="Notificaciones en este dispositivo" className="mb-6">
+        <PushToggle />
+      </Card>
 
       <form action={saveSettingsAction} className="mb-6 flex flex-col gap-4">
         <Card title="Estadía y políticas">

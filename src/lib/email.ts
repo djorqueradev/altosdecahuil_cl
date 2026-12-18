@@ -1,6 +1,8 @@
 import 'server-only'
 import { addDays, todayInChile } from '@/lib/dates'
 import { env } from '@/lib/env'
+import { formatCLP } from '@/lib/money'
+import { notifyAdmins } from '@/lib/push'
 import { getSettings, type Settings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
@@ -98,8 +100,23 @@ export async function sendBookingConfirmed(b: Booking, cabinName: string) {
   const ctx = ctxFor(b, s, cabin)
   if (wantsGuestEmails(b)) await sendEmail(b.guest_email, guestConfirmed(ctx), { idempotencyKey: `confirmed/${b.id}`, tag: 'confirmada' })
   if (b.source === 'direct') {
-    await sendEmail(ownerRecipients(s), ownerNew(ctx), { replyTo: isEmail(b.guest_email) ? b.guest_email : undefined, idempotencyKey: `owner-new/${b.id}`, tag: 'aviso-reserva' })
+    await Promise.all([
+      sendEmail(ownerRecipients(s), ownerNew(ctx), { replyTo: isEmail(b.guest_email) ? b.guest_email : undefined, idempotencyKey: `owner-new/${b.id}`, tag: 'aviso-reserva' }),
+      notifyAdmins({
+        title: `Nueva reserva web · ${cabin.name}`,
+        body: `${b.guest_first_name} ${b.guest_last_name === '-' ? '' : b.guest_last_name}`.trim() + ` · ${stayText(b)} · ${formatCLP(b.amount_paid || b.total)}`,
+        url: '/admin/reservas',
+        tag: `reserva-${b.id}`,
+      }),
+    ])
   }
+}
+
+/** "18 → 21 dic (3 noches)" para las notificaciones. */
+function stayText(b: { check_in: string; check_out: string; nights?: number }) {
+  const f = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }).replace('.', '')
+  const n = b.nights ?? 0
+  return `${f(b.check_in)} → ${f(b.check_out)}${n ? ` (${n} ${n === 1 ? 'noche' : 'noches'})` : ''}`
 }
 
 /** Reenvía (o envía por primera vez) la confirmación de una reserva desde el panel. */
@@ -166,7 +183,17 @@ export async function sendAbandonedEmails(rows: BookingWithCabin[]) {
 export async function sendOwnerAlert(subject: string, text: string, booking?: Booking) {
   const s = await getSettings()
   const cabin = booking ? await cabinOf(booking.cabin_id) : undefined
-  await sendEmail(ownerRecipients(s), ownerAlert({ siteUrl: env.siteUrl(), settings: s }, subject, text, booking, cabin), { tag: 'alerta' })
+  await Promise.all([
+    sendEmail(ownerRecipients(s), ownerAlert({ siteUrl: env.siteUrl(), settings: s }, subject, text, booking, cabin), { tag: 'alerta' }),
+    notifyAdmins({ title: subject, body: text.length > 180 ? `${text.slice(0, 177)}…` : text, url: '/admin', tag: booking ? `reserva-${booking.id}` : undefined }),
+  ])
+}
+
+/** Aviso push de una reserva nueva que llegó por Airbnb o Booking (la detecta la sincronización). */
+export async function notifyChannelBooking(channel: string, cabinName: string, start: string, end: string) {
+  const name = channel === 'airbnb' ? 'Airbnb' : channel === 'booking' ? 'Booking.com' : channel
+  const nights = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000)
+  await notifyAdmins({ title: `Nueva reserva en ${name} · ${cabinName}`, body: stayText({ check_in: start, check_out: end, nights }), url: '/admin/calendario' })
 }
 
 /** Minutos desde medianoche, hora de Chile. */

@@ -551,3 +551,41 @@ export async function sendTestEmailAction(fd: FormData) {
   if (!r.ok) back(`/admin/configuracion/correos?ver=${id}`, { error: `No se pudo enviar: ${r.error}` })
   back(`/admin/configuracion/correos?ver=${id}`, { ok: `Prueba enviada a ${to}. Revisa tu bandeja (y spam).` })
 }
+
+/* ---------------- Notificaciones push ---------------- */
+
+/** Clave pública para suscribir este dispositivo (null si falta correr el SQL de notificaciones). */
+export async function pushPublicKeyAction(): Promise<string | null> {
+  await requireAdmin()
+  const { vapidKeys } = await import('@/lib/push')
+  return (await vapidKeys())?.publicKey ?? null
+}
+
+export async function subscribePushAction(sub: { endpoint: string; keys: { p256dh: string; auth: string } }, device: string): Promise<ActionResult> {
+  const user = await requireAdmin()
+  if (!/^https:\/\//.test(sub?.endpoint ?? '') || !sub.keys?.p256dh || !sub.keys?.auth) return fail('Suscripción inválida.')
+  const { error } = await supabaseAdmin()
+    .from('push_subscriptions')
+    .upsert({ endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, admin_email: user.email ?? null, device: device.slice(0, 120) }, { onConflict: 'endpoint' })
+  if (error) return fail(error.message.includes('push_subscriptions') ? 'Falta correr el SQL de notificaciones en Supabase.' : error.message)
+  return done('Notificaciones activadas en este dispositivo.')
+}
+
+export async function unsubscribePushAction(endpoint: string): Promise<ActionResult> {
+  await requireAdmin()
+  await supabaseAdmin().from('push_subscriptions').delete().eq('endpoint', endpoint)
+  return done('Notificaciones desactivadas en este dispositivo.')
+}
+
+export async function testPushAction(): Promise<ActionResult> {
+  await requireAdmin()
+  const { notifyAdmins } = await import('@/lib/push')
+  await notifyAdmins({ title: 'Prueba · Altos de Cahuil', body: 'Así te llegará el aviso cuando alguien reserve.', url: '/admin' })
+  return done('Enviamos una notificación de prueba a todos los dispositivos activados.')
+}
+
+export async function pushDevicesAction(): Promise<{ device: string | null; admin_email: string | null; created_at: string }[]> {
+  await requireAdmin()
+  const { data } = await supabaseAdmin().from('push_subscriptions').select('device, admin_email, created_at').order('created_at')
+  return data ?? []
+}
