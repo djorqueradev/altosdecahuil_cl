@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { requireAdmin } from '@/lib/admin-auth'
 import { getAllCabinsAdmin } from '@/lib/data'
+import { getSettings } from '@/lib/settings'
 import { signOut } from '../actions'
 import { AdminProvider } from '../_components/admin-provider'
 import { Shell } from '../_components/shell'
@@ -9,9 +10,10 @@ export const metadata: Metadata = { title: { default: 'Panel', template: '%s · 
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdmin()
-  const cabins = await getAllCabinsAdmin()
+  const [cabins, settings] = await Promise.all([getAllCabinsAdmin(), getSettings()])
   return (
     <AdminProvider
+      times={{ checkIn: settings.check_in_from || '14:00', checkOut: settings.check_out_until || '12:00' }}
       cabins={cabins.map((c) => ({
         id: c.id,
         slug: c.slug,

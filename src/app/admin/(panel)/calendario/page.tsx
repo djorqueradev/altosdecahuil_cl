@@ -3,7 +3,7 @@ import { getRates } from '@/lib/data'
 import { addDays, addMonths, isISODate, startOfMonth, todayInChile } from '@/lib/dates'
 import { MonthCalendar } from '../../_components/month-calendar'
 import { PageHeader } from '../../_components/ui'
-import { lastChannelSync, loadOccupancy } from '../../_lib/queries'
+import { lastChannelSync, loadCleanings, loadOccupancy } from '../../_lib/queries'
 import { SyncButton } from '../../_components/sync-button'
 
 export const dynamic = 'force-dynamic'
@@ -19,12 +19,12 @@ export default async function CalendarPage(props: PageProps<'/admin/calendario'>
   // Margen de una semana a cada lado para las semanas que asoman de otros meses
   const from = addDays(month, -7)
   const to = addDays(addMonths(month, 1), 7)
-  const [{ items, bookings }, rates, lastSync] = await Promise.all([loadOccupancy(from, to), getRates({ from }), lastChannelSync()])
+  const [{ items, bookings }, rates, lastSync, cleanings] = await Promise.all([loadOccupancy(from, to), getRates({ from }), lastChannelSync(), loadCleanings()])
 
   return (
     <>
       <PageHeader title="Calendario" subtitle="Reservas web, manuales, de Booking y Airbnb, y bloqueos en un solo lugar." />
-      <MonthCalendar month={month} today={today} view={view} items={items} bookings={bookings} rates={rates} />
+      <MonthCalendar month={month} today={today} view={view} items={items} bookings={bookings} rates={rates} cleanings={cleanings} />
       <SyncButton variant="floating" lastSync={lastSync} />
     </>
   )

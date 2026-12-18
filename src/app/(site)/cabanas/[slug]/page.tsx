@@ -72,6 +72,7 @@ export default async function CabinPage(props: PageProps<'/cabanas/[slug]'>) {
 
         <div className="mt-16">
           <BookingWidget
+            times={{ checkIn: settings.check_in_from || '14:00', checkOut: settings.check_out_until || '12:00' }}
             rates={rates}
             cabin={{
               id: cabin.id,

@@ -120,3 +120,10 @@ export async function lastChannelSync(): Promise<string | null> {
   const { data } = await supabaseAdmin().from('channel_feeds').select('last_synced_at').order('last_synced_at', { ascending: false, nullsFirst: false }).limit(1)
   return (data?.[0]?.last_synced_at as string | null) ?? null
 }
+
+/** Marcas de "limpia" de los últimos 90 días (vacío si aún no existe la tabla). */
+export async function loadCleanings(): Promise<{ cabin_id: string; cleaned_at: string }[]> {
+  const since = new Date(Date.now() - 90 * 86_400_000).toISOString()
+  const { data, error } = await supabaseAdmin().from('cabin_cleanings').select('cabin_id, cleaned_at').gte('cleaned_at', since)
+  return error ? [] : data ?? []
+}

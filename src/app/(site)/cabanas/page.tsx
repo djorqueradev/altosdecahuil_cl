@@ -70,6 +70,7 @@ export default async function ReservePage(props: PageProps<'/cabanas'>) {
 
         <div className="mt-16">
           <BookingWidget
+            times={{ checkIn: settings.check_in_from || '14:00', checkOut: settings.check_out_until || '12:00' }}
             key={dos ? 'dos' : 'una'}
             initialCount={dos ? 2 : 1}
             rates={rates}

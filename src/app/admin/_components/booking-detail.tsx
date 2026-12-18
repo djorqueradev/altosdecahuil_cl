@@ -27,7 +27,7 @@ function waLink(phone: string, text: string) {
 }
 
 export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; onClose: () => void }) {
-  const { run } = useAdmin()
+  const { run, times } = useAdmin()
   const [notes, setNotes] = useState(b.internal_notes ?? '')
   const [payMode, setPayMode] = useState(false)
   const [amount, setAmount] = useState(String(b.amount_paid || ''))
@@ -111,9 +111,9 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
           <div className="col-span-2 flex items-center gap-2 text-[15px] font-semibold">
             <IconCalendar size={18} className="text-amber" /> {b.cabin_name}
           </div>
-          <div><p className="text-xs text-muted">Llegada</p><p className="mt-0.5 font-semibold">{formatDate(b.check_in)}</p></div>
-          <div><p className="text-xs text-muted">Salida</p><p className="mt-0.5 font-semibold">{formatDate(b.check_out)}</p></div>
-          <div><p className="text-xs text-muted">Noches</p><p className="mt-0.5 font-semibold">{b.nights}</p></div>
+          <div><p className="text-xs text-muted">Llegada · desde {times.checkIn}</p><p className="mt-0.5 font-semibold">{formatDate(b.check_in)}</p></div>
+          <div><p className="text-xs text-muted">Salida · hasta {times.checkOut}</p><p className="mt-0.5 font-semibold">{formatDate(b.check_out)}</p></div>
+          <div><p className="text-xs text-muted">Noches</p><p className="mt-0.5 font-semibold">{b.nights} <span className="font-normal text-muted">({formatDate(b.check_in)} a {formatDate(addDays(b.check_out, -1))})</span></p></div>
           <div><p className="text-xs text-muted">Huéspedes</p><p className="mt-0.5 font-semibold">{bookingPartyLabel(b)}</p></div>
           {b.arrival_window && <div className="col-span-2"><p className="text-xs text-muted">Hora de llegada</p><p className="mt-0.5 font-semibold">{b.arrival_window}</p></div>}
         </section>

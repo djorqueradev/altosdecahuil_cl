@@ -2,12 +2,13 @@
 
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
-import { IconChevronLeft, IconChevronRight, IconClose } from '@/components/icons'
+import { IconBroom, IconChevronLeft, IconChevronRight, IconClose } from '@/components/icons'
 import { addDays, addMonths, diffDays, formatDate, formatMonth, startOfMonth, weekdayMondayFirst } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { nightPrice, type Rate } from '@/lib/pricing'
 import { openDatesAction } from '../actions'
 import { useAdmin } from './admin-provider'
+import { chileNowMinutes, cleaningMarks, type Cleaning } from './cleaning'
 import { KIND_BAR, KIND_LABEL, type AdminBooking, type CabinLite, type CalItem, type ItemKind } from './model'
 import { cls } from './ui'
 
@@ -20,14 +21,22 @@ type Props = {
   items: CalItem[]
   bookings: AdminBooking[]
   rates: Rate[]
+  /** Marcas de "limpia" hechas en el panel. */
+  cleanings?: Cleaning[]
 }
 
 type Sel = { cabinId: string; a: string; b?: string }
 
 const shortName = (n: string) => n.replace(/^Caba(ñ|n)a\s*/i, 'C')
 
-export function MonthCalendar({ month, today, view, items, bookings, rates }: Props) {
-  const { cabins, openBooking, openItem, openNewBooking, openBlock, run } = useAdmin()
+export function MonthCalendar({ month, today, view, items, bookings, rates, cleanings = [] }: Props) {
+  const { cabins, times, openBooking, openItem, openNewBooking, openBlock, run } = useAdmin()
+  const [nowMin] = useState(() => chileNowMinutes())
+  const marks = useMemo(() => cleaningMarks(items, cleanings, today, nowMin, times.checkIn), [items, cleanings, today, nowMin, times.checkIn])
+  const nightsOf = (a: string, b: string) => {
+    const n = diffDays(a, b)
+    return `${n} ${n === 1 ? 'noche' : 'noches'}`
+  }
   const [sel, setSel] = useState<Sel | null>(null)
   const [hidden, setHidden] = useState<ItemKind[]>([])
 
@@ -145,19 +154,22 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
 
               {/* Un carril por cabaña */}
               {lanes.map((c) => {
+                // Cada casilla es una noche: la barra cubre las noches (de la llegada a la noche antes de la salida).
                 const laneItems = visibleItems
-                  .filter((it) => it.cabinId === c.id && it.start < we && it.end >= ws)
+                  .filter((it) => it.cabinId === c.id && it.start < we && it.end > ws)
                   .sort((x, y) => (x.start < y.start ? -1 : 1))
+                const laneMarks = marks.filter((m) => m.cabinId === c.id && m.date >= ws && m.date < we && m.state !== 'done')
+                const markDays = new Set(laneMarks.map((m) => m.date))
                 const rowsEnd: number[] = []
                 const placed = laneItems.map((it) => {
-                  const s = it.start < ws ? 1 : 2 * diffDays(ws, it.start) + 2
-                  const e = it.end >= we ? 15 : 2 * diffDays(ws, it.end) + 2
+                  const s = it.start < ws ? 1 : 2 * diffDays(ws, it.start) + 1
+                  const e = it.end > we ? 15 : 2 * diffDays(ws, it.end) + 1
                   let row = rowsEnd.findIndex((end) => end <= s)
                   if (row === -1) {
                     row = rowsEnd.length
                     rowsEnd.push(e)
                   } else rowsEnd[row] = e
-                  return { it, s, e, row, contL: it.start < ws, contR: it.end >= we }
+                  return { it, s, e, row, contL: it.start < ws, contR: it.end > we }
                 })
                 const rows = Math.max(1, rowsEnd.length)
                 return (
@@ -206,17 +218,41 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
                             key={it.key + ws}
                             type="button"
                             onClick={() => (it.bookingId && bookingById[it.bookingId] ? openBooking(bookingById[it.bookingId]) : openItem(it, c.name))}
-                            title={`${it.label} · ${KIND_LABEL[it.kind]} · ${formatDate(it.start)} → ${formatDate(it.end)}`}
-                            className={`fx-bar relative z-10 my-1 flex min-w-0 items-center overflow-hidden px-1.5 text-left text-[11px] font-semibold leading-none shadow-[0_1px_2px_rgba(0,0,0,.35)] md:px-2.5 md:text-[12.5px] ${KIND_BAR[it.kind]} ${contL ? 'rounded-l-none' : 'rounded-l-md'} ${contR ? 'rounded-r-none' : 'rounded-r-md'} ${past ? 'opacity-50' : ''}`}
+                            title={`${it.label} · ${KIND_LABEL[it.kind]} · llega ${formatDate(it.start)} desde ${times.checkIn} → sale ${formatDate(it.end)} hasta ${times.checkOut} · ${nightsOf(it.start, it.end)}`}
+                            className={`fx-bar relative z-10 my-1 flex min-w-0 items-center overflow-hidden px-1.5 text-left text-[11px] font-semibold leading-none shadow-[0_1px_2px_rgba(0,0,0,.35)] md:px-2.5 md:text-[12.5px] ${!contL && markDays.has(it.start) ? '!pl-6 md:!pl-7' : ''} ${KIND_BAR[it.kind]} ${contL ? 'rounded-l-none' : 'rounded-l-md'} ${contR ? 'rounded-r-none' : 'rounded-r-md'} ${past ? 'opacity-50' : ''}`}
                             style={{ gridColumn: `${s} / ${e}`, gridRow: row + 1 }}
                           >
                             {e - s >= 2 && (
                               <>
                                 <span className="truncate md:hidden">{it.label.split(' ')[0]}</span>
-                                <span className="hidden truncate md:inline">{it.label}</span>
+                                <span className="hidden truncate md:inline">
+                                  {it.label}
+                                  {!contL && !contR && e - s >= 6 && it.kind !== 'block' && it.kind !== 'closed' ? ` · ${nightsOf(it.start, it.end)}` : ''}
+                                </span>
                               </>
                             )}
                           </button>
+                        )
+                      })}
+                      {/* Limpieza: en el día de salida (pendiente = ya salió y nadie ha llegado; programada = salida futura) */}
+                      {laneMarks.map((m) => {
+                        const i = diffDays(ws, m.date)
+                        const label =
+                          m.state === 'pending'
+                            ? `Pendiente de limpieza (salieron el ${formatDate(m.date)} a las ${times.checkOut})`
+                            : `Limpieza: salen el ${formatDate(m.date)} a las ${times.checkOut}${m.turnover ? ` y llega ${m.nextLabel ?? 'otra reserva'} a las ${times.checkIn}` : ''}`
+                        return (
+                          <span
+                            key={`clean-${m.date}`}
+                            title={label}
+                            aria-label={label}
+                            className={`pointer-events-none relative z-20 ml-0.5 mt-[8px] flex h-[18px] w-[18px] items-center justify-center self-start justify-self-start rounded-full md:ml-1 ${
+                              m.state === 'pending' ? 'bg-amber text-amber-ink' : m.turnover ? 'bg-[#2A241E] text-amber ring-1 ring-amber/70' : 'bg-[#2A241E] text-sub ring-1 ring-cream/25'
+                            }`}
+                            style={{ gridColumn: `${2 * i + 1} / span 2`, gridRow: '1 / 2' }}
+                          >
+                            <IconBroom size={12} strokeWidth={2} />
+                          </span>
                         )
                       })}
                     </div>
@@ -247,7 +283,12 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
           )
         })}
       </div>
-      <p className="text-xs leading-relaxed text-muted">Toca un día para empezar a seleccionar noches y luego el último día: podrás crear una reserva, bloquear o abrir fechas cerradas. Toca una barra para ver el detalle.</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-sub">
+        <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-amber text-amber-ink"><IconBroom size={12} strokeWidth={2} /></span>Pendiente de limpieza</span>
+        <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2A241E] text-amber ring-1 ring-amber/70"><IconBroom size={12} strokeWidth={2} /></span>Cambio de huésped ({times.checkOut}–{times.checkIn})</span>
+        <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2A241E] text-sub ring-1 ring-cream/25"><IconBroom size={12} strokeWidth={2} /></span>Salida programada</span>
+      </div>
+      <p className="text-xs leading-relaxed text-muted">Cada casilla es una noche: una reserva del 12 al 15 ocupa el 12, 13 y 14 (llega desde las {times.checkIn}, sale el 15 hasta las {times.checkOut}). Toca un día para empezar a seleccionar noches y luego el último día: podrás crear una reserva, bloquear o abrir fechas cerradas. Toca una barra para ver el detalle.</p>
 
       {/* Barra de acción de la selección */}
       {sel && selCabin && (
@@ -256,7 +297,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates }: Pr
             <div className="min-w-0 flex-1 text-sm">
               <p className="font-semibold">{selCabin.name} · {selNights} {selNights === 1 ? 'noche' : 'noches'}</p>
               <p className="truncate text-xs text-muted">
-                {formatDate(selFirst!)} → salida {formatDate(addDays(selLast!, 1))}
+                llega {formatDate(selFirst!)} desde {times.checkIn} → sale {formatDate(addDays(selLast!, 1))} hasta {times.checkOut}
                 {!sel.b && ' · toca el último día para extender'}
               </p>
             </div>

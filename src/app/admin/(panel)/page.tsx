@@ -9,7 +9,11 @@ import { Badge, Card, Empty, PageHeader, Stat } from '../_components/ui'
 import { SyncButton } from '../_components/sync-button'
 import { PushToggle } from '../_components/push-toggle'
 import { pendingChannelBlocks } from '@/lib/channel-blocks'
-import { loadOccupancy, nightsBreakdown, toAdminBooking } from '../_lib/queries'
+import { getSettings } from '@/lib/settings'
+import { IconBroom } from '@/components/icons'
+import { chileNowMinutes, cleaningMarks, pendingByCabin } from '../_components/cleaning'
+import { MarkCleanButton } from '../_components/mark-clean-button'
+import { loadCleanings, loadOccupancy, nightsBreakdown, toAdminBooking } from '../_lib/queries'
 import type { Booking } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
@@ -78,6 +82,9 @@ export default async function TodayPage() {
 
   const feeds = feedsRes.data ?? []
   const toBlock = await pendingChannelBlocks().catch(() => [])
+  // Limpieza pendiente: se mira hacia atrás 60 días (una cabaña puede quedar sin uso un tiempo).
+  const [recent, cleanings, settings] = await Promise.all([loadOccupancy(addDays(today, -60), addDays(today, 2)), loadCleanings(), getSettings()])
+  const dirty = pendingByCabin(cleaningMarks(recent.items, cleanings, today, chileNowMinutes(), settings.check_in_from || '14:00'))
   const lastSync = feeds.map((f) => f.last_synced_at).filter(Boolean).sort().pop()
   const feedErrors = feeds.filter((f) => f.last_status && f.last_status !== 'ok').length
 
@@ -190,6 +197,19 @@ export default async function TodayPage() {
                       </OpenDetail>
                     )}
                   </>
+                )}
+                {dirty[cabin.id] && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber px-2.5 py-1 text-xs font-bold text-amber-ink">
+                      <IconBroom size={13} strokeWidth={2} />
+                      Pendiente de limpieza
+                    </span>
+                    <span className="text-xs text-muted">
+                      {dirty[cabin.id].date === today ? `salen hoy a las ${settings.check_out_until || '12:00'}` : `desde el ${formatDate(dirty[cabin.id].date)}`}
+                      {dirty[cabin.id].turnover ? ` · llega ${dirty[cabin.id].nextLabel ?? 'otra reserva'} a las ${settings.check_in_from || '14:00'}` : ''}
+                    </span>
+                    <MarkCleanButton cabinId={cabin.id} />
+                  </div>
                 )}
               </div>
             </div>

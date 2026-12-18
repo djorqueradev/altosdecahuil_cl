@@ -46,6 +46,8 @@ type Props = {
   initialCount?: number
   before?: React.ReactNode
   after?: React.ReactNode
+  /** Horarios para explicar las noches: llegada desde / salida hasta. */
+  times?: { checkIn: string; checkOut: string }
 }
 
 const WEEKDAYS = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do']
@@ -56,7 +58,7 @@ function rangeFree(from: string, to: string, busy: Range[]) {
   return true
 }
 
-export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], initialCheckIn, initialCheckOut, initialParty, initialCount, before, after }: Props) {
+export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], initialCheckIn, initialCheckOut, initialParty, initialCount, before, after, times = { checkIn: '14:00', checkOut: '12:00' } }: Props) {
   const auto = !!busySets
   const sets = busySets ?? [busy]
   const canBoth = auto && sets.length >= 2
@@ -111,7 +113,10 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
   function pick(d: string) {
     setMessage(null)
     if (!checkIn || (checkIn && checkOut)) {
-      if (nightBusy(d)) return
+      if (nightBusy(d)) {
+        if (checkoutOnly(d)) setMessage(`El ${formatDate(d)} solo sirve como día de salida: ese día llega otro huésped a las ${times.checkIn}. Elige primero tu llegada.`)
+        return
+      }
       setCheckIn(d)
       setCheckOut(null)
       return
@@ -138,17 +143,23 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
     setCheckOut(d)
   }
 
+  /** Ese día llega otro huésped (su noche está ocupada) pero la noche anterior está libre: sirve para salir. */
+  function checkoutOnly(d: string) {
+    return d > today && nightBusy(d) && !nightBusy(addDays(d, -1))
+  }
+
   function dayState(d: string) {
     const past = d < today
     const busyNight = nightBusy(d)
     const selectingOut = !!checkIn && !checkOut
     const canBeCheckout = selectingOut && d > checkIn! && free(checkIn!, d)
-    const disabled = past || (busyNight && !canBeCheckout)
+    const outOnly = busyNight && !canBeCheckout && checkoutOnly(d)
+    const disabled = past || (busyNight && !canBeCheckout && !outOnly)
     const end = checkOut ?? (selectingOut && hover && hover > checkIn! && free(checkIn!, hover) ? hover : null)
     const isStart = d === checkIn
     const isEnd = !!end && d === end
     const inRange = !!checkIn && !!end && d > checkIn && d < end
-    return { past, busyNight, disabled, isStart, isEnd, inRange }
+    return { past, busyNight, disabled, isStart, isEnd, inRange, outOnly }
   }
 
   // Lleva al calendario (los cuadros de fecha de la tarjeta y la barra de abajo en celular).
@@ -242,6 +253,7 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
                     const s = dayState(d)
                     let cls = 'text-cream'
                     if (s.past) cls = 'text-muted/40'
+                    else if (s.outOnly) cls = 'text-sub ring-1 ring-inset ring-cream/25'
                     else if (s.busyNight && s.disabled) cls = 'bg-surface-2 text-[#9E9386] line-through'
                     if (s.inRange) cls = 'bg-amber/20 text-cream'
                     if (s.isStart || s.isEnd) cls = 'bg-amber text-amber-ink'
@@ -255,7 +267,8 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
                         // Solo con mouse: en iPhone, cambiar la vista al "pasar por encima" hace que Safari se coma el primer toque.
                         onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(d)}
                         aria-pressed={s.isStart || s.isEnd}
-                        aria-label={`${formatDate(d)}${s.disabled && !s.past ? ', no disponible' : ''}`}
+                        aria-label={`${formatDate(d)}${s.outOnly ? ', solo salida' : s.disabled && !s.past ? ', no disponible' : ''}`}
+                        title={s.outOnly ? `Solo salida (llega otro huésped a las ${times.checkIn})` : undefined}
                         className={`fx-day rounded-full py-2.5 text-sm font-semibold disabled:cursor-not-allowed ${cls}`}
                       >
                         {i + 1}
@@ -270,7 +283,11 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
         <div className="mt-5 flex flex-wrap gap-5 text-[13px] text-sub">
           <span className="flex items-center gap-2"><span aria-hidden="true" className="h-3.5 w-3.5 rounded-full bg-amber" />Tus fechas</span>
           <span className="flex items-center gap-2"><span aria-hidden="true" className="h-3.5 w-3.5 rounded-full bg-surface-2" />No disponible</span>
+          <span className="flex items-center gap-2"><span aria-hidden="true" className="h-3.5 w-3.5 rounded-full ring-1 ring-inset ring-cream/40" />Solo salida</span>
         </div>
+        <p className="mt-3 text-[13px] leading-relaxed text-muted">
+          El precio es por noche. Llegas desde las {times.checkIn} y te vas hasta las {times.checkOut}: por ejemplo, del 12 al 15 son 3 noches.
+        </p>
         {message && <p role="status" className="fx-up mt-4 text-sm text-amber-light">{message}</p>}
       </section>
       {after}
@@ -292,14 +309,14 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
           )}
           <div className={`mt-5 grid grid-cols-2 overflow-hidden rounded-xl border transition-colors ${nudge && needDates ? 'border-amber' : 'border-cream/20'}`}>
             <button type="button" onClick={toCalendar} className="flex flex-col gap-1 border-r border-cream/20 px-3.5 py-3 text-left">
-              <span className="text-[11px] uppercase tracking-[2px] text-muted">Llegada</span>
+              <span className="text-[11px] uppercase tracking-[2px] text-muted">Llegada <span className="normal-case tracking-normal">· desde {times.checkIn}</span></span>
               <span className={`flex items-center justify-between gap-1.5 whitespace-nowrap text-[15px] ${checkIn ? 'text-cream' : 'text-sand'}`}>
                 {checkIn ? formatDate(checkIn) : 'Agregar fecha'}
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted"><path d="m6 9 6 6 6-6" /></svg>
               </span>
             </button>
             <button type="button" onClick={toCalendar} className="flex flex-col gap-1 px-3.5 py-3 text-left">
-              <span className="text-[11px] uppercase tracking-[2px] text-muted">Salida</span>
+              <span className="text-[11px] uppercase tracking-[2px] text-muted">Salida <span className="normal-case tracking-normal">· hasta {times.checkOut}</span></span>
               <span className={`flex items-center justify-between gap-1.5 whitespace-nowrap text-[15px] ${checkOut ? 'text-cream' : 'text-sand'}`}>
                 {checkOut ? formatDate(checkOut) : 'Agregar fecha'}
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted"><path d="m6 9 6 6 6-6" /></svg>

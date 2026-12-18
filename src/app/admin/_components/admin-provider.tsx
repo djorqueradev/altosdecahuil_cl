@@ -12,8 +12,12 @@ import { NewBookingForm, type NewBookingPrefill } from './new-booking-form'
 
 type Toast = { id: number; text: string; tone: 'ok' | 'error' }
 
+export type StayTimes = { checkIn: string; checkOut: string }
+
 type Ctx = {
   cabins: CabinLite[]
+  /** Horario de llegada (desde) y salida (hasta). */
+  times: StayTimes
   toast: (text: string, tone?: 'ok' | 'error') => void
   /** Ejecuta una acción del servidor, muestra el resultado y refresca los datos. */
   run: <T extends { ok: boolean; message?: string; error?: string }>(fn: () => Promise<T>) => Promise<T>
@@ -38,7 +42,7 @@ type Panel =
   | { type: 'item'; item: CalItem; cabinName: string }
   | null
 
-export function AdminProvider({ cabins, children }: { cabins: CabinLite[]; children: ReactNode }) {
+export function AdminProvider({ cabins, times = { checkIn: '14:00', checkOut: '12:00' }, children }: { cabins: CabinLite[]; times?: StayTimes; children: ReactNode }) {
   const router = useRouter()
   const [toasts, setToasts] = useState<Toast[]>([])
   const [panel, setPanel] = useState<Panel>(null)
@@ -77,6 +81,7 @@ export function AdminProvider({ cabins, children }: { cabins: CabinLite[]; child
   const value = useMemo<Ctx>(
     () => ({
       cabins,
+      times,
       toast,
       run,
       openNewBooking: (prefill) => setPanel({ type: 'new', prefill }),
@@ -84,7 +89,7 @@ export function AdminProvider({ cabins, children }: { cabins: CabinLite[]; child
       openBooking: (booking) => setPanel({ type: 'booking', booking }),
       openItem: (item, cabinName) => setPanel({ type: 'item', item, cabinName }),
     }),
-    [cabins, toast, run],
+    [cabins, times, toast, run],
   )
 
   return (

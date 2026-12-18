@@ -606,3 +606,11 @@ export async function autoSyncAction(): Promise<{ ran: boolean }> {
   await syncChannels()
   return { ran: true }
 }
+
+/** La cabaña quedó limpia (saca la marca de "pendiente de limpieza"). */
+export async function markCleanAction(cabinId: string): Promise<ActionResult> {
+  await requireAdmin()
+  const { error } = await supabaseAdmin().from('cabin_cleanings').insert({ cabin_id: cabinId })
+  if (error) return fail(error.message.includes('cabin_cleanings') ? 'Falta correr el SQL de limpieza en Supabase.' : error.message)
+  return done('Cabaña marcada como limpia.')
+}
