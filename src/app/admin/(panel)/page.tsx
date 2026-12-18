@@ -103,7 +103,7 @@ export default async function TodayPage() {
     <>
       <PageHeader
         title="Hoy"
-        subtitle={<span className="capitalize">{formatDateFull(today)}</span>}
+        subtitle={<span className="inline-block first-letter:uppercase">{formatDateFull(today)}</span>}
         actions={<QuickActions />}
       />
       <PushToggle compact />

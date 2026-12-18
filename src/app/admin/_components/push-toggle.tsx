@@ -24,9 +24,37 @@ function keyBytes(base64: string) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0))
 }
 
+// Ámbito "/admin" (sin barra final) para cubrir también la página /admin (Hoy).
+const SCOPE = '/admin'
+
 async function currentSub() {
-  const reg = await navigator.serviceWorker.getRegistration('/admin/')
+  const reg = await navigator.serviceWorker.getRegistration(SCOPE)
   return reg ? reg.pushManager.getSubscription() : null
+}
+
+/** Registra el service worker y espera a que quede activo (sin depender de serviceWorker.ready). */
+async function activeRegistration() {
+  // Limpia el registro anterior con ámbito "/admin/" (no cubría /admin).
+  for (const r of await navigator.serviceWorker.getRegistrations()) {
+    if (new URL(r.scope).pathname === '/admin/') await r.unregister()
+  }
+  const reg = await navigator.serviceWorker.register('/sw.js', { scope: SCOPE })
+  if (reg.active) return reg
+  const sw = reg.installing ?? reg.waiting
+  await new Promise<void>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('El celular tardó demasiado en preparar los avisos. Cierra la app, ábrela de nuevo e intenta otra vez.')), 15000)
+    sw?.addEventListener('statechange', () => {
+      if (sw.state === 'activated') {
+        clearTimeout(t)
+        resolve()
+      }
+    })
+    if (!sw) {
+      clearTimeout(t)
+      resolve()
+    }
+  })
+  return reg
 }
 
 /** Activar / desactivar los avisos de reservas en este celular o computador. */
@@ -62,8 +90,7 @@ export function PushToggle({ compact = false }: { compact?: boolean }) {
         setState(perm === 'denied' ? 'denied' : 'off')
         return
       }
-      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/admin/' })
-      await navigator.serviceWorker.ready
+      const reg = await activeRegistration()
       const key = await pushPublicKeyAction()
       if (!key) {
         setError('Falta correr el SQL de notificaciones en Supabase.')
