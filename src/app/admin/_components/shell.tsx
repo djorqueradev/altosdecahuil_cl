@@ -48,7 +48,7 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
   const isActive = (href: string) => (href === '/admin' ? path === '/admin' : path.startsWith(href))
 
   return (
-    <div className="min-h-dvh bg-[#100E0C] text-cream md:flex">
+    <div className="min-h-dvh overflow-x-clip bg-[#100E0C] text-cream md:flex">
       <AutoSync />
       {/* Barra lateral (escritorio) */}
       <aside className="hidden w-[248px] shrink-0 flex-col overflow-y-auto border-r border-cream/[0.06] bg-[#0B0A09] [scrollbar-width:none] px-4 py-6 md:sticky md:top-0 md:flex md:h-dvh [&>*]:shrink-0">
@@ -92,9 +92,9 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
       </aside>
 
       {/* Barra superior (celular) */}
-      <header className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-cream/[0.06] bg-[#0B0A09]/95 px-4 py-3 backdrop-blur md:hidden">
-        <Link href="/admin" className="flex items-center gap-2.5 font-display text-[22px] font-semibold leading-none"><LogoMark size={34} bg="#0B0A09" compact />Altos de Cahuil</Link>
-        <div className="flex items-center gap-2">
+      <header className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-cream/[0.06] bg-[#0B0A09] px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:hidden">
+        <Link href="/admin" className="flex min-w-0 items-center gap-2.5 font-display text-[22px] font-semibold leading-none"><LogoMark size={34} bg="#0B0A09" compact className="shrink-0" /><span className="truncate">Altos de Cahuil</span></Link>
+        <div className="flex shrink-0 items-center gap-2">
           <button type="button" aria-label="Bloquear fechas" onClick={() => openBlock()} className="fx-ghost flex h-10 w-10 items-center justify-center rounded-full border border-cream/15"><IconBan size={18} /></button>
           <button type="button" onClick={() => openNewBooking()} className="fx-btn flex h-10 items-center gap-1.5 rounded-full bg-amber px-4 text-sm font-bold text-amber-ink"><span className="text-lg leading-none">+</span> Reserva</button>
         </div>
@@ -105,13 +105,13 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
       </main>
 
       {/* Pestañas inferiores (celular) */}
-      <nav aria-label="Panel (móvil)" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-cream/[0.08] bg-[#0B0A09]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav aria-label="Panel (móvil)" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-cream/[0.08] bg-[#0B0A09] pb-[env(safe-area-inset-bottom)] md:hidden">
         {NAV.map(({ href, label, short, Icon }) => {
           const a = isActive(href)
           return (
-            <Link key={href} href={href} aria-current={a ? 'page' : undefined} className={`flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold ${a ? 'text-amber' : 'text-muted'}`}>
-              <Icon size={20} />
-              {short ?? label}
+            <Link key={href} href={href} aria-current={a ? 'page' : undefined} className={`flex min-w-0 flex-col items-center gap-1 px-0.5 py-2.5 text-[10px] font-semibold tracking-tight ${a ? 'text-amber' : 'text-muted'}`}>
+              <Icon size={20} className="shrink-0" />
+              <span className="w-full truncate text-center">{short ?? label}</span>
             </Link>
           )
         })}

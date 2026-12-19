@@ -49,7 +49,7 @@ export function Drawer({
         className="relative flex h-full w-full flex-col border-l border-cream/10 bg-[#171411] font-sans text-cream shadow-[-24px_0_60px_rgba(0,0,0,.5)] outline-none [animation:drawer-in_.32s_cubic-bezier(.2,.7,.2,1)_both]"
         style={{ maxWidth: width }}
       >
-        <header className="flex items-start justify-between gap-4 border-b border-cream/[0.07] px-5 py-4 md:px-6">
+        <header className="flex items-start justify-between gap-4 border-b border-cream/[0.07] px-5 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] md:px-6 md:pt-4">
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold">{title}</h2>
             {subtitle && <div className="mt-1 text-[13px] text-muted">{subtitle}</div>}
