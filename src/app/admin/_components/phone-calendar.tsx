@@ -78,7 +78,7 @@ export function PhoneCalendar() {
       </div>
       {links.length > 2 && <p className="-mt-2 text-xs text-muted">Tip: suscríbete a cada cabaña por separado para verlas de distinto color.</p>}
 
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2">
         <a href={l.webcal} className={`${cls.btn} w-full`}>
           <IconCalendar size={17} /> Agregar al iPhone / Mac
         </a>

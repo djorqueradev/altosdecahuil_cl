@@ -49,8 +49,9 @@ export async function isCalendarFeedToken(candidate: string): Promise<boolean> {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-export function calendarFeedUrls(token: string, cabinSlug?: string) {
-  const https = `${env.siteUrl()}/api/calendario/${token}.ics${cabinSlug ? `?cabana=${encodeURIComponent(cabinSlug)}` : ''}`
+/** base: dominio desde donde se abre el panel (el que no redirige), si no, el del sitio. */
+export function calendarFeedUrls(token: string, cabinSlug?: string, base = env.siteUrl()) {
+  const https = `${base}/api/calendario/${token}.ics${cabinSlug ? `?cabana=${encodeURIComponent(cabinSlug)}` : ''}`
   const webcal = https.replace(/^https?:\/\//, 'webcal://')
   return { https, webcal, google: `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}` }
 }

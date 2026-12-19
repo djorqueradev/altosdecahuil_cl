@@ -198,7 +198,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
 
   // Vista lista: estadías y bloqueos del mes, en orden
   const listItems = visibleItems
-    .filter((it) => laneIds.has(it.cabinId) && it.start < monthEnd && it.end > month)
+    .filter((it) => it.kind !== 'closed' && laneIds.has(it.cabinId) && it.start < monthEnd && it.end > month) // los cierres de Airbnb/Booking solo se ven en la vista Mes
     .sort((a, b) => (a.start === b.start ? (a.cabinId < b.cabinId ? -1 : 1) : a.start < b.start ? -1 : 1))
   const cabinName = (id: string) => cabins.find((c) => c.id === id)?.name ?? ''
   const openAny = (it: CalItem) => (it.bookingId && bookingById[it.bookingId] ? openBooking(bookingById[it.bookingId]) : openItem(it, cabinName(it.cabinId)))
@@ -419,8 +419,9 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                 const ps = b && b.status === 'confirmed' ? paymentState(b) : null
                 const balance = b ? Math.max(0, b.total - b.amount_paid) : 0
                 const past = it.end <= today
-                const tag =
-                  it.start === today ? 'Llega hoy' : it.end === today ? 'Sale hoy' : it.start < today && it.end > today ? 'En curso' : ''
+                const tag = !STAY_KINDS.includes(it.kind)
+                  ? ''
+                  : it.start === today ? 'Llega hoy' : it.end === today ? 'Sale hoy' : it.start < today && it.end > today ? 'En curso' : ''
                 const wd = WEEKDAY_SHORT[weekdayMondayFirst(it.start)]
                 return (
                   <li key={it.key}>

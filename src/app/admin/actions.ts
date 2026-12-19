@@ -621,10 +621,14 @@ export type PhoneCalendarLinks = { cabin: string | null; name: string; https: st
 
 async function phoneCalendarLinks(token: string): Promise<PhoneCalendarLinks[]> {
   const { calendarFeedUrls } = await import('@/lib/calendar-feed')
+  const { headers } = await import('next/headers')
+  const host = (await headers()).get('host') ?? ''
+  // El dominio desde donde se usa el panel (p. ej. www.…): así el teléfono no pasa por redirecciones.
+  const base = /^[a-z0-9.-]+$/i.test(host) && !/^(localhost|127\.)/.test(host) ? `https://${host}` : undefined
   const { data: cabins } = await supabaseAdmin().from('cabins').select('slug, name').order('sort_order')
   return [{ cabin: null, name: 'Ambas cabañas' }, ...(cabins ?? []).map((c) => ({ cabin: c.slug as string, name: c.name as string }))].map((o) => ({
     ...o,
-    ...calendarFeedUrls(token, o.cabin ?? undefined),
+    ...calendarFeedUrls(token, o.cabin ?? undefined, base),
   }))
 }
 
