@@ -55,21 +55,37 @@ export function parseICS(text: string): ICalEvent[] {
   return events
 }
 
+/** Corta las líneas largas en trozos de 75 bytes (RFC 5545), sin partir letras con tilde. */
 function fold(line: string): string {
+  const enc = new TextEncoder()
   const out: string[] = []
-  let rest = line
-  while (rest.length > 74) {
-    out.push(rest.slice(0, 74))
-    rest = ' ' + rest.slice(74)
+  let cur = ''
+  let bytes = 0
+  for (const ch of line) {
+    const n = enc.encode(ch).length
+    if (bytes + n > (out.length ? 74 : 75)) {
+      out.push(cur)
+      cur = ''
+      bytes = 0
+    }
+    cur += ch
+    bytes += n
   }
-  out.push(rest)
-  return out.join('\r\n')
+  out.push(cur)
+  return out.join('\r\n ')
 }
 
 const icsDate = (d: string) => d.replace(/-/g, '')
 const icsText = (v: string) => v.replace(/([,;\\])/g, '\\$1').replace(/\r?\n/g, '\\n')
 
-export function buildICS(name: string, events: ICalEvent[]): string {
+export type ICalOptions = {
+  /** Cada cuántos minutos sugerimos al teléfono volver a leer el calendario. */
+  refreshMinutes?: number
+  timezone?: string
+  description?: string
+}
+
+export function buildICS(name: string, events: ICalEvent[], opts: ICalOptions = {}): string {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   const lines = [
     'BEGIN:VCALENDAR',
@@ -77,14 +93,17 @@ export function buildICS(name: string, events: ICalEvent[]): string {
     'PRODID:-//Altos de Cahuil//Reservas//ES',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    `X-WR-CALNAME:${name}`,
+    `X-WR-CALNAME:${icsText(name)}`,
+    ...(opts.description ? [`X-WR-CALDESC:${icsText(opts.description)}`] : []),
+    ...(opts.timezone ? [`X-WR-TIMEZONE:${opts.timezone}`] : []),
+    ...(opts.refreshMinutes ? [`REFRESH-INTERVAL;VALUE=DURATION:PT${opts.refreshMinutes}M`, `X-PUBLISHED-TTL:PT${opts.refreshMinutes}M`] : []),
     ...events.flatMap((e) => [
       'BEGIN:VEVENT',
       `UID:${e.uid}`,
       `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${icsDate(e.start)}`,
       `DTEND;VALUE=DATE:${icsDate(e.end)}`,
-      `SUMMARY:${e.summary.replace(/([,;\\])/g, '\\$1')}`,
+      `SUMMARY:${icsText(e.summary)}`,
       ...(e.location ? [`LOCATION:${icsText(e.location)}`] : []),
       ...(e.description ? [`DESCRIPTION:${icsText(e.description)}`] : []),
       ...(e.url ? [`URL;VALUE=URI:${e.url}`] : []),

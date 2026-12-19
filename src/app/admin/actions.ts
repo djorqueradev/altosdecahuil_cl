@@ -614,3 +614,34 @@ export async function markCleanAction(cabinId: string): Promise<ActionResult> {
   if (error) return fail(error.message.includes('cabin_cleanings') ? 'Falta correr el SQL de limpieza en Supabase.' : error.message)
   return done('Cabaña marcada como limpia.')
 }
+
+/* ---------------- Calendario del teléfono ---------------- */
+
+export type PhoneCalendarLinks = { cabin: string | null; name: string; https: string; webcal: string; google: string }
+
+async function phoneCalendarLinks(token: string): Promise<PhoneCalendarLinks[]> {
+  const { calendarFeedUrls } = await import('@/lib/calendar-feed')
+  const { data: cabins } = await supabaseAdmin().from('cabins').select('slug, name').order('sort_order')
+  return [{ cabin: null, name: 'Ambas cabañas' }, ...(cabins ?? []).map((c) => ({ cabin: c.slug as string, name: c.name as string }))].map((o) => ({
+    ...o,
+    ...calendarFeedUrls(token, o.cabin ?? undefined),
+  }))
+}
+
+/** Enlaces de suscripción (se crea la clave la primera vez). */
+export async function phoneCalendarAction(): Promise<{ ok: true; links: PhoneCalendarLinks[] } | { ok: false; error: string }> {
+  await requireAdmin()
+  const { calendarFeedToken } = await import('@/lib/calendar-feed')
+  const token = await calendarFeedToken()
+  if (!token) return { ok: false, error: 'Falta la tabla app_secrets en Supabase (SQL de notificaciones).' }
+  return { ok: true, links: await phoneCalendarLinks(token) }
+}
+
+/** Cambia el enlace secreto: los teléfonos con el enlace anterior dejan de ver las reservas. */
+export async function rotatePhoneCalendarAction(): Promise<{ ok: true; links: PhoneCalendarLinks[] } | { ok: false; error: string }> {
+  await requireAdmin()
+  const { rotateCalendarFeedToken } = await import('@/lib/calendar-feed')
+  const token = await rotateCalendarFeedToken()
+  if (!token) return { ok: false, error: 'No se pudo cambiar el enlace.' }
+  return { ok: true, links: await phoneCalendarLinks(token) }
+}

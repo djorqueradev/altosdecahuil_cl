@@ -5,6 +5,7 @@ import { MonthCalendar } from '../../_components/month-calendar'
 import { PageHeader } from '../../_components/ui'
 import { lastChannelSync, loadCleanings, loadOccupancy } from '../../_lib/queries'
 import { SyncButton } from '../../_components/sync-button'
+import { PhoneCalendarButton } from '../../_components/phone-calendar'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Calendario' }
@@ -15,6 +16,7 @@ export default async function CalendarPage(props: PageProps<'/admin/calendario'>
   const mesParam = typeof sp.mes === 'string' ? `${sp.mes}-01` : ''
   const month = isISODate(mesParam) ? mesParam : startOfMonth(today)
   const view = typeof sp.vista === 'string' && sp.vista ? sp.vista : 'todas'
+  const openId = typeof sp.reserva === 'string' ? sp.reserva : undefined
 
   // Margen de una semana a cada lado para las semanas que asoman de otros meses
   const from = addDays(month, -7)
@@ -23,8 +25,8 @@ export default async function CalendarPage(props: PageProps<'/admin/calendario'>
 
   return (
     <>
-      <PageHeader title="Calendario" subtitle="Reservas web, manuales, de Booking y Airbnb, y bloqueos en un solo lugar." />
-      <MonthCalendar month={month} today={today} view={view} items={items} bookings={bookings} rates={rates} cleanings={cleanings} />
+      <PageHeader title="Calendario" subtitle="Reservas web, manuales, de Booking y Airbnb, y bloqueos en un solo lugar." actions={<PhoneCalendarButton />} />
+      <MonthCalendar month={month} today={today} view={view} items={items} bookings={bookings} rates={rates} cleanings={cleanings} openId={openId} />
       <SyncButton variant="floating" lastSync={lastSync} />
     </>
   )

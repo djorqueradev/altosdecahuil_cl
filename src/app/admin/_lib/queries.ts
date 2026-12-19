@@ -6,7 +6,7 @@ import { CHANNEL_NAME, type AdminBooking, type CalItem } from '../_components/mo
 
 type BookingRow = Booking & { cabins: { name: string } | null }
 
-type ExternalRow = { id: string; cabin_id: string; channel: 'booking' | 'airbnb' | 'hospitable'; summary: string | null; start_date: string; end_date: string; orig_start: string; orig_end: string }
+type ExternalRow = { id: string; cabin_id: string; channel: 'booking' | 'airbnb' | 'hospitable'; summary: string | null; start_date: string; end_date: string; orig_start: string; orig_end: string; is_reservation?: boolean | null }
 
 /**
  * ¿El evento importado es una reserva o solo un cierre de fechas?
@@ -31,7 +31,7 @@ export async function loadOccupancy(from: string, to: string) {
   const [bookings, blocks, external] = await Promise.all([
     db.from('bookings').select('*, cabins(name)').in('status', ['confirmed', 'pending']).lt('check_in', to).gt('check_out', from).order('check_in'),
     db.from('blocks').select('id, cabin_id, start_date, end_date, reason').lt('start_date', to).gt('end_date', from),
-    db.from('external_busy').select('id, cabin_id, channel, summary, start_date, end_date, orig_start, orig_end').lt('start_date', to).gt('end_date', from),
+    db.from('external_busy').select('id, cabin_id, channel, summary, start_date, end_date, orig_start, orig_end, is_reservation').lt('start_date', to).gt('end_date', from),
   ])
   const live = ((bookings.data ?? []) as BookingRow[]).filter((b) => b.status === 'confirmed' || (b.expires_at && b.expires_at > nowIso))
   const adminBookings = live.map(toAdminBooking)
@@ -71,7 +71,8 @@ export async function loadOccupancy(from: string, to: string) {
           code: h.code,
         }
       }
-      const reservation = isChannelReservation(e)
+      // La sincronización ya marca los "ecos" (una reserva de Airbnb que vuelve como cierre en Booking y viceversa).
+      const reservation = typeof e.is_reservation === 'boolean' ? e.is_reservation : isChannelReservation(e)
       return {
         key: `e-${e.id}-${e.start_date}`,
         kind: reservation ? e.channel : 'closed',

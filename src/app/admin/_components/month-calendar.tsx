@@ -1,15 +1,15 @@
 'use client'
 
-import Link from 'next/link'
-import { useMemo, useState } from 'react'
-import { IconBroom, IconChevronLeft, IconChevronRight, IconClose } from '@/components/icons'
-import { addDays, addMonths, diffDays, formatDate, formatMonth, startOfMonth, weekdayMondayFirst } from '@/lib/dates'
+import { useRouter } from 'next/navigation'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { IconBroom, IconCalendar, IconChevronLeft, IconChevronRight, IconClose, IconList } from '@/components/icons'
+import { addDays, addMonths, diffDays, formatDate, formatDateShort, formatMonth, startOfMonth, weekdayMondayFirst } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { nightPrice, type Rate } from '@/lib/pricing'
 import { openDatesAction } from '../actions'
 import { useAdmin } from './admin-provider'
 import { chileNowMinutes, cleaningMarks, type Cleaning } from './cleaning'
-import { KIND_BAR, KIND_LABEL, type AdminBooking, type CabinLite, type CalItem, type ItemKind } from './model'
+import { KIND_BAR, KIND_LABEL, paymentState, type AdminBooking, type CabinLite, type CalItem, type ItemKind } from './model'
 import { cls } from './ui'
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
@@ -23,13 +23,33 @@ type Props = {
   rates: Rate[]
   /** Marcas de "limpia" hechas en el panel. */
   cleanings?: Cleaning[]
+  /** Reserva a abrir al cargar (enlace desde el calendario del teléfono). */
+  openId?: string
+}
+
+type Mode = 'mes' | 'lista'
+const STAY_KINDS: ItemKind[] = ['direct', 'manual', 'booking', 'airbnb']
+const WEEKDAY_SHORT = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom']
+
+function readPref<T>(key: string, fallback: T): T {
+  try {
+    const v = localStorage.getItem(key)
+    return v ? (JSON.parse(v) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+function writePref(key: string, v: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(v))
+  } catch {}
 }
 
 type Sel = { cabinId: string; a: string; b?: string }
 
 const shortName = (n: string) => n.replace(/^Caba(ñ|n)a\s*/i, 'C')
 
-export function MonthCalendar({ month, today, view, items, bookings, rates, cleanings = [] }: Props) {
+export function MonthCalendar({ month, today, view, items, bookings, rates, cleanings = [], openId }: Props) {
   const { cabins, times, openBooking, openItem, openNewBooking, openBlock, run } = useAdmin()
   const [nowMin] = useState(() => chileNowMinutes())
   const marks = useMemo(() => cleaningMarks(items, cleanings, today, nowMin, times.checkIn), [items, cleanings, today, nowMin, times.checkIn])
@@ -38,7 +58,27 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
     return `${n} ${n === 1 ? 'noche' : 'noches'}`
   }
   const [sel, setSel] = useState<Sel | null>(null)
-  const [hidden, setHidden] = useState<ItemKind[]>([])
+  const [hidden, setHiddenState] = useState<ItemKind[]>([])
+  const [mode, setModeState] = useState<Mode>('mes')
+  const router = useRouter()
+  const [navigating, startNav] = useTransition()
+
+  // Preferencias de este dispositivo (filtros y vista)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- leer las preferencias guardadas al montar
+    setHiddenState(readPref<ItemKind[]>('cal-hidden', []))
+    setModeState(readPref<Mode>('cal-mode', 'mes'))
+  }, [])
+  const setHidden = (fn: (h: ItemKind[]) => ItemKind[]) =>
+    setHiddenState((h) => {
+      const n = fn(h)
+      writePref('cal-hidden', n)
+      return n
+    })
+  const setMode = (m: Mode) => {
+    setModeState(m)
+    writePref('cal-mode', m)
+  }
 
   const single = view !== 'todas'
   const lanes: CabinLite[] = single ? cabins.filter((c) => c.slug === view) : cabins
@@ -57,6 +97,60 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
   const visibleItems = items.filter((i) => !hidden.includes(i.kind))
   const inMonth = (d: string) => d.slice(0, 7) === month.slice(0, 7)
   const qs = (m: string, v: string) => `/admin/calendario?mes=${m.slice(0, 7)}&vista=${v}`
+  const prevMonth = addMonths(month, -1)
+  const nextMonth = addMonths(month, 1)
+  const go = (m: string, v = view) => {
+    setSel(null)
+    startNav(() => router.push(qs(m, v), { scroll: false }))
+  }
+
+  // Meses vecinos listos de antemano: cambiar de mes se siente instantáneo
+  useEffect(() => {
+    router.prefetch(qs(prevMonth, view))
+    router.prefetch(qs(nextMonth, view))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [month, view])
+
+  // ← → en el teclado (computador)
+  const goRef = useRef(go)
+  goRef.current = go
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (e.altKey || e.metaKey || e.ctrlKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || document.body.style.overflow === 'hidden') return
+      if (e.key === 'ArrowLeft') goRef.current(prevMonth)
+      else if (e.key === 'ArrowRight') goRef.current(nextMonth)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [prevMonth, nextMonth])
+
+  // Deslizar el dedo a los lados (celular)
+  const touch = useRef<{ x: number; y: number } | null>(null)
+  const onTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0]
+    touch.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null
+  }
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const s = touch.current
+    touch.current = null
+    if (!s) return
+    const t = e.changedTouches[0]
+    const dx = t.clientX - s.x
+    const dy = t.clientY - s.y
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) go(dx < 0 ? nextMonth : prevMonth)
+  }
+
+  // Abrir una reserva al llegar desde el calendario del teléfono
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current || !openId) return
+    const b = bookingById[openId]
+    if (b) {
+      opened.current = true
+      openBooking(b)
+    }
+  }, [openId, bookingById, openBooking])
 
   function clickDay(cabinId: string, d: string) {
     if (d < today) return
@@ -87,48 +181,96 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
     return { cabin: c, nights: n, pct: Math.round((n / monthDays) * 100) }
   })
 
+  // Resumen del mes (solo las cabañas visibles)
+  const laneIds = new Set(lanes.map((c) => c.id))
+  const monthStays = items.filter((it) => laneIds.has(it.cabinId) && STAY_KINDS.includes(it.kind) && it.start < monthEnd && it.end > month)
+  const arrivals = monthStays.filter((it) => it.start >= month).length
+  let income = 0
+  let toCollect = 0
+  for (const b of bookings) {
+    if (b.status !== 'confirmed' || !laneIds.has(b.cabin_id) || !(b.check_in < monthEnd && b.check_out > month)) continue
+    const n = Math.max(1, diffDays(b.check_in, b.check_out))
+    const s = b.check_in > month ? b.check_in : month
+    const e = b.check_out < monthEnd ? b.check_out : monthEnd
+    income += Math.round((b.total * diffDays(s, e)) / n)
+    if (b.check_in >= month && b.check_in < monthEnd) toCollect += Math.max(0, b.total - b.amount_paid)
+  }
+
+  // Vista lista: estadías y bloqueos del mes, en orden
+  const listItems = visibleItems
+    .filter((it) => laneIds.has(it.cabinId) && it.start < monthEnd && it.end > month)
+    .sort((a, b) => (a.start === b.start ? (a.cabinId < b.cabinId ? -1 : 1) : a.start < b.start ? -1 : 1))
+  const cabinName = (id: string) => cabins.find((c) => c.id === id)?.name ?? ''
+  const openAny = (it: CalItem) => (it.bookingId && bookingById[it.bookingId] ? openBooking(bookingById[it.bookingId]) : openItem(it, cabinName(it.cabinId)))
+
   return (
     <div className="flex flex-col gap-4">
       {/* Barra de herramientas */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-2">
-          <Link href={qs(addMonths(month, -1), view)} aria-label="Mes anterior" className="fx-ghost flex h-10 w-10 items-center justify-center rounded-full border border-cream/15 text-cream"><IconChevronLeft size={20} strokeWidth={2.2} /></Link>
-          <h2 className="min-w-[180px] text-center text-xl font-semibold">{formatMonth(month)}</h2>
-          <Link href={qs(addMonths(month, 1), view)} aria-label="Mes siguiente" className="fx-ghost flex h-10 w-10 items-center justify-center rounded-full border border-cream/15 text-cream"><IconChevronRight size={20} strokeWidth={2.2} /></Link>
-          {month !== startOfMonth(today) && <Link href={qs(startOfMonth(today), view)} className={cls.ghost}>Hoy</Link>}
+          <button type="button" onClick={() => go(prevMonth)} aria-label="Mes anterior" className="fx-ghost flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-cream/15 text-cream"><IconChevronLeft size={20} strokeWidth={2.2} /></button>
+          <h2 aria-live="polite" className={`min-w-0 flex-1 text-center text-xl font-semibold transition-opacity sm:min-w-[190px] sm:flex-none ${navigating ? 'opacity-50' : ''}`}>{formatMonth(month)}</h2>
+          <button type="button" onClick={() => go(nextMonth)} aria-label="Mes siguiente" className="fx-ghost flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-cream/15 text-cream"><IconChevronRight size={20} strokeWidth={2.2} /></button>
+          <button type="button" onClick={() => go(startOfMonth(today))} disabled={month === startOfMonth(today)} className={`${cls.ghost} shrink-0 disabled:pointer-events-none disabled:opacity-35`}>Hoy</button>
         </div>
-        <div role="tablist" aria-label="Vista" className="flex gap-1 rounded-xl bg-surface p-1">
-          {[{ v: 'todas', label: 'Ambas cabañas' }, ...cabins.map((c) => ({ v: c.slug, label: c.name }))].map((o) => (
-            <Link
-              key={o.v}
-              href={qs(month, o.v)}
-              role="tab"
-              aria-selected={view === o.v}
-              className={`flex min-h-9 items-center rounded-[9px] px-3.5 text-[13px] font-semibold transition-colors ${view === o.v ? 'bg-amber text-amber-ink' : 'text-sub hover:bg-surface-2 hover:text-cream'}`}
-            >
-              {o.label}
-            </Link>
-          ))}
+        <div className="flex items-center justify-between gap-2">
+          <div role="tablist" aria-label="Cabañas" className="flex min-w-0 gap-1 overflow-x-auto rounded-xl bg-surface p-1 [scrollbar-width:none]">
+            {[{ v: 'todas', label: 'Ambas', long: 'Ambas cabañas' }, ...cabins.map((c) => ({ v: c.slug, label: c.name, long: c.name }))].map((o) => (
+              <button
+                key={o.v}
+                type="button"
+                onClick={() => go(month, o.v)}
+                role="tab"
+                aria-selected={view === o.v}
+                className={`flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[9px] px-3 text-[13px] font-semibold transition-colors sm:px-3.5 ${view === o.v ? 'bg-amber text-amber-ink' : 'text-sub hover:bg-surface-2 hover:text-cream'}`}
+              >
+                <span className="sm:hidden">{o.label}</span>
+                <span className="hidden sm:inline">{o.long}</span>
+              </button>
+            ))}
+          </div>
+          <div role="tablist" aria-label="Vista" className="flex shrink-0 gap-1 rounded-xl bg-surface p-1">
+            {([['mes', 'Mes', IconCalendar], ['lista', 'Lista', IconList]] as const).map(([m, label, Icon]) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                aria-label={label}
+                onClick={() => setMode(m)}
+                className={`flex min-h-9 items-center gap-1.5 rounded-[9px] px-2.5 text-[13px] font-semibold transition-colors ${mode === m ? 'bg-surface-2 text-cream' : 'text-muted hover:text-cream'}`}
+              >
+                <Icon size={16} />
+                <span className="hidden sm:inline">{label}</span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Ocupación del mes */}
-      <div className={`grid gap-2 ${occ.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} sm:flex sm:flex-wrap`}>
+      {/* Resumen del mes */}
+      <div className={`grid gap-2 ${occ.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} lg:flex lg:flex-wrap`}>
         {occ.map((o) => (
-          <div key={o.cabin.id} className="flex flex-col gap-1.5 rounded-xl bg-surface px-3.5 py-2.5 text-[13px] sm:flex-row sm:items-center sm:gap-3">
+          <div key={o.cabin.id} className="flex flex-col gap-1.5 rounded-xl bg-surface px-3.5 py-2.5 text-[13px] lg:flex-row lg:items-center lg:gap-3">
             <span className="flex items-baseline justify-between gap-2">
               <span className="font-semibold">{o.cabin.name}</span>
-              <span className="tabular-nums text-sub sm:hidden">{o.pct}%</span>
+              <span className="tabular-nums text-sub lg:hidden">{o.pct}%</span>
             </span>
-            <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2 sm:w-24"><span className="block h-full rounded-full bg-amber" style={{ width: `${Math.min(100, o.pct)}%` }} /></span>
-            <span className="text-xs tabular-nums text-muted sm:text-[13px] sm:text-sub"><span className="hidden sm:inline">{o.pct}% · </span>{o.nights} {o.nights === 1 ? 'noche' : 'noches'}</span>
+            <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2 lg:w-24"><span className="block h-full rounded-full bg-amber" style={{ width: `${Math.min(100, o.pct)}%` }} /></span>
+            <span className="text-xs tabular-nums text-muted lg:text-[13px] lg:text-sub"><span className="hidden lg:inline">{o.pct}% · </span>{o.nights} {o.nights === 1 ? 'noche' : 'noches'}</span>
           </div>
         ))}
+        <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-surface px-3.5 py-2.5 text-[13px] ${occ.length > 1 ? 'col-span-2' : ''}`}>
+          <span><b className="tabular-nums">{monthStays.length}</b> <span className="text-muted">{monthStays.length === 1 ? 'reserva' : 'reservas'} · {arrivals} {arrivals === 1 ? 'llegada' : 'llegadas'}</span></span>
+          {income > 0 && <span title="Reservas web y manuales confirmadas, proporcional a las noches de este mes. Airbnb y Booking no informan el precio."><b className="tabular-nums">{formatCLP(income)}</b> <span className="text-muted">web + manual</span></span>}
+          {toCollect > 0 && <span className="text-amber-light"><b className="tabular-nums">{formatCLP(toCollect)}</b> por cobrar</span>}
+        </div>
       </div>
 
       {/* Calendario */}
-      <div className="overflow-hidden rounded-2xl border border-cream/[0.06] bg-surface">
-        <div className={`grid border-b border-cream/[0.06] bg-[#191613] ${single ? 'grid-cols-7' : 'grid-cols-[36px_repeat(7,minmax(0,1fr))] md:grid-cols-[52px_repeat(7,minmax(0,1fr))]'}`}>
+      {mode === 'mes' && (
+      <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} className={`overflow-clip rounded-2xl border border-cream/[0.06] bg-surface transition-opacity ${navigating ? 'opacity-60' : ''}`}>
+        <div className={`sticky top-[calc(65px+env(safe-area-inset-top))] z-30 grid border-b border-cream/[0.06] bg-[#191613] md:top-0 ${single ? 'grid-cols-7' : 'grid-cols-[36px_repeat(7,minmax(0,1fr))] md:grid-cols-[52px_repeat(7,minmax(0,1fr))]'}`}>
           {!single && <span />}
           {WEEKDAYS.map((w, i) => (
             <span key={w} className={`py-2.5 text-center text-[11px] font-semibold uppercase tracking-[1px] ${i >= 5 ? 'text-amber/80' : 'text-muted'}`}>{w}</span>
@@ -263,8 +405,64 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
           )
         })}
       </div>
+      )}
 
-      {/* Leyenda / filtros */}
+      {/* Vista lista */}
+      {mode === 'lista' && (
+        <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} className={`overflow-hidden rounded-2xl border border-cream/[0.06] bg-surface transition-opacity ${navigating ? 'opacity-60' : ''}`}>
+          {listItems.length === 0 ? (
+            <p className="px-4 py-10 text-center text-sm text-muted">Sin reservas ni bloqueos en {formatMonth(month).toLowerCase()}.</p>
+          ) : (
+            <ul className="divide-y divide-cream/[0.06]">
+              {listItems.map((it) => {
+                const b = it.bookingId ? bookingById[it.bookingId] : undefined
+                const ps = b && b.status === 'confirmed' ? paymentState(b) : null
+                const balance = b ? Math.max(0, b.total - b.amount_paid) : 0
+                const past = it.end <= today
+                const tag =
+                  it.start === today ? 'Llega hoy' : it.end === today ? 'Sale hoy' : it.start < today && it.end > today ? 'En curso' : ''
+                const wd = WEEKDAY_SHORT[weekdayMondayFirst(it.start)]
+                return (
+                  <li key={it.key}>
+                    <button type="button" onClick={() => openAny(it)} className={`flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-cream/[0.04] md:px-4 ${past ? 'opacity-55' : ''}`}>
+                      <span className={`flex w-11 shrink-0 flex-col items-center rounded-lg py-1 ${it.start === today ? 'bg-amber text-amber-ink' : 'bg-surface-2'}`}>
+                        <span className="text-[17px] font-bold leading-tight tabular-nums">{Number(it.start.slice(8))}</span>
+                        <span className={`text-[10px] font-semibold uppercase ${it.start === today ? '' : 'text-muted'}`}>{it.start.slice(0, 7) === month.slice(0, 7) ? wd : formatDateShort(it.start).split(' ')[1]}</span>
+                      </span>
+                      <span aria-hidden="true" className={`h-9 w-1.5 shrink-0 rounded-full ${KIND_BAR[it.kind]}`} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate text-[15px] font-semibold">{it.label || KIND_LABEL[it.kind]}</span>
+                          {tag && <span className="shrink-0 rounded-full bg-amber/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-light">{tag}</span>}
+                        </span>
+                        <span className="mt-0.5 block truncate text-xs text-muted">
+                          {single ? '' : `${cabinName(it.cabinId)} · `}
+                          {formatDateShort(it.start)} → {formatDateShort(it.end)} · {nightsOf(it.start, it.end)}
+                          {it.kind === 'block' || it.kind === 'closed' ? ` · ${KIND_LABEL[it.kind]}` : b ? ` · ${b.guests} ${b.guests === 1 ? 'huésped' : 'huéspedes'}` : ` · ${KIND_LABEL[it.kind]}`}
+                        </span>
+                      </span>
+                      {b && (
+                        <span className="shrink-0 text-right text-xs">
+                          {b.total > 0 && <span className="block font-semibold tabular-nums text-cream">{formatCLP(b.total)}</span>}
+                          {b.status === 'pending' ? (
+                            <span className="text-amber-light">Esperando pago</span>
+                          ) : ps && balance > 0 && b.total > 0 ? (
+                            <span className="text-amber-light">Saldo {formatCLP(balance)}</span>
+                          ) : ps ? (
+                            <span className={ps.tone === 'green' ? 'text-[#9FD8B0]' : 'text-muted'}>{ps.label}</span>
+                          ) : null}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Filtros (se recuerdan en este dispositivo) */}
       <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 text-[12px] [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
         <span className="mr-1 shrink-0 text-muted">Mostrar:</span>
         {(Object.keys(KIND_LABEL) as ItemKind[]).map((k) => {
@@ -283,12 +481,19 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
           )
         })}
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-sub">
-        <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-amber text-amber-ink"><IconBroom size={12} strokeWidth={2} /></span>Pendiente de limpieza</span>
-        <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2A241E] text-amber ring-1 ring-amber/70"><IconBroom size={12} strokeWidth={2} /></span>Cambio de huésped ({times.checkOut}–{times.checkIn})</span>
-        <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2A241E] text-sub ring-1 ring-cream/25"><IconBroom size={12} strokeWidth={2} /></span>Salida programada</span>
-      </div>
-      <p className="text-xs leading-relaxed text-muted">Cada casilla es una noche: una reserva del 12 al 15 ocupa el 12, 13 y 14 (llega desde las {times.checkIn}, sale el 15 hasta las {times.checkOut}). Toca un día para empezar a seleccionar noches y luego el último día: podrás crear una reserva, bloquear o abrir fechas cerradas. Toca una barra para ver el detalle.</p>
+      <details className="group rounded-xl border border-cream/[0.06] px-4 py-2.5 text-[12px] text-sub">
+        <summary className="cursor-pointer select-none font-semibold text-cream/90">Cómo leer el calendario</summary>
+        <div className="mt-2.5 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-amber text-amber-ink"><IconBroom size={12} strokeWidth={2} /></span>Pendiente de limpieza</span>
+            <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2A241E] text-amber ring-1 ring-amber/70"><IconBroom size={12} strokeWidth={2} /></span>Cambio de huésped ({times.checkOut}–{times.checkIn})</span>
+            <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2A241E] text-sub ring-1 ring-cream/25"><IconBroom size={12} strokeWidth={2} /></span>Salida programada</span>
+          </div>
+          <p className="leading-relaxed text-muted">
+            Cada casilla es una noche: una reserva del 12 al 15 ocupa el 12, 13 y 14 (llega desde las {times.checkIn}, sale el 15 hasta las {times.checkOut}). Toca un día para empezar a seleccionar noches y luego el último día: podrás crear una reserva, bloquear o abrir fechas cerradas. Toca una barra para ver el detalle. Para cambiar de mes desliza el dedo a los lados o usa las flechas ← → del teclado.
+          </p>
+        </div>
+      </details>
 
       {/* Barra de acción de la selección */}
       {sel && selCabin && (
