@@ -211,6 +211,18 @@ export async function cancelBookingAction(id: string, notify = true): Promise<Ac
   return done(`Reserva cancelada: las fechas quedaron libres.${sent?.ok ? ' Le avisamos al huésped por correo.' : ''}`)
 }
 
+/** Borra para siempre una reserva cancelada o no pagada (p. ej. pruebas). Su historial de pagos se borra con ella. */
+export async function deleteBookingAction(id: string): Promise<ActionResult> {
+  await requireAdmin()
+  const db = supabaseAdmin()
+  const { data: b } = await db.from('bookings').select('id, code, status').eq('id', id).maybeSingle()
+  if (!b) return fail('La reserva ya no existe.')
+  if (b.status !== 'cancelled' && b.status !== 'expired') return fail('Solo se pueden eliminar reservas canceladas o no pagadas. Cancélala primero.')
+  const { error } = await db.from('bookings').delete().eq('id', id).in('status', ['cancelled', 'expired'])
+  if (error) return fail(error.message)
+  return done(`Reserva ${b.code} eliminada.`)
+}
+
 /** Cambia las fechas de una reserva (p. ej. tras una solicitud del huésped). El precio se recalcula; la diferencia queda como saldo. */
 export async function changeBookingDatesAction(id: string, checkIn: string, checkOut: string, notify: boolean): Promise<ActionResult> {
   await requireAdmin()

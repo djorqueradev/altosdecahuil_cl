@@ -8,7 +8,7 @@ import { DatePicker } from '@/components/date-picker'
 import { IconCalendar, IconChat, IconMail } from '@/components/icons'
 import { addDays, formatDate } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { cancelBookingAction, changeBookingDatesAction, clearAlertAction, confirmHeldAction, extendHoldAction, getPaymentsAction, resendConfirmationAction, sendPaymentLinkAction, setDepositAction, setPaymentAction, updateBookingAction } from '../actions'
+import { cancelBookingAction, changeBookingDatesAction, deleteBookingAction, clearAlertAction, confirmHeldAction, extendHoldAction, getPaymentsAction, resendConfirmationAction, sendPaymentLinkAction, setDepositAction, setPaymentAction, updateBookingAction } from '../actions'
 import type { Payment } from '@/lib/payments'
 import { PayLinkBox } from './pay-link-box'
 import { useAdmin } from './admin-provider'
@@ -48,6 +48,7 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
   const [notifyMove, setNotifyMove] = useState(true)
   const [payments, setPayments] = useState<Payment[] | null>(null)
   const [depEdit, setDepEdit] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [dep, setDep] = useState(String(b.deposit_amount ?? Math.round(b.total / 2)))
 
   useEffect(() => {
@@ -368,6 +369,25 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
             >
               Cancelar reserva
             </button>
+          </section>
+        )}
+        {(b.status === 'cancelled' || b.status === 'expired') && (
+          <section className="border-t border-cream/[0.07] pt-5">
+            {!confirmDelete ? (
+              <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className={cls.danger}>
+                Eliminar definitivamente
+              </button>
+            ) : (
+              <div className="flex flex-col gap-3 rounded-xl border border-[#E6837A]/40 bg-[#4A221E]/40 p-4">
+                <p className="text-sm text-[#F4B4AC]">¿Eliminar la reserva {b.code} de {name || 'este huésped'}? Se borra para siempre, con su historial de pagos. No se puede deshacer.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={busy} onClick={() => act(() => deleteBookingAction(b.id), true)} className={cls.danger}>
+                    {busy ? 'Eliminando…' : 'Sí, eliminar'}
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)} className={cls.ghost}>No</button>
+                </div>
+              </div>
+            )}
           </section>
         )}
         <p className="text-xs text-muted">Creada el {new Date(b.created_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'medium', timeStyle: 'short' })}</p>
