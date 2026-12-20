@@ -3,6 +3,7 @@ import { notifyChannelBooking, sendAbandonedEmails } from '@/lib/email'
 import { addDays, todayInChile } from '@/lib/dates'
 import { parseICS } from '@/lib/ical'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { autoResolve, logError } from '@/lib/errors'
 
 type Feed = { id: string; cabin_id: string; channel: 'booking' | 'airbnb' | 'hospitable'; ical_url: string; last_synced_at: string | null }
 
@@ -110,9 +111,12 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
       const { data: cab } = await db.from('cabins').select('name').eq('id', feed.cabin_id).maybeSingle()
       for (const e of fresh) await notifyChannelBooking(feed.channel, cab?.name ?? 'Cabaña', e.start, e.end)
     }
+    await autoResolve('sincronizacion', `feed-${feed.id}`)
     return { feedId: feed.id, channel: feed.channel, ok: true, events: events.length }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
+    const name = feed.channel === 'airbnb' ? 'Airbnb' : feed.channel === 'booking' ? 'Booking' : feed.channel
+    await logError({ category: 'sincronizacion', message: `${name}: no se pudo leer el calendario — ${msg}`.slice(0, 400), error: e, context: { feed: feed.id, canal: feed.channel, cabaña: feed.cabin_id }, key: `feed-${feed.id}` })
     await db.from('channel_feeds').update({ last_synced_at: startedAt, last_status: `error: ${msg}`.slice(0, 300) }).eq('id', feed.id)
     return { feedId: feed.id, channel: feed.channel, ok: false, events: 0, error: msg }
   } finally {

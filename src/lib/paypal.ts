@@ -150,7 +150,7 @@ export async function refundPayPalCapture(captureId: string, usd: number, key: s
   } catch (e) {
     if (e instanceof PayPalError) {
       const why = REFUND_ISSUES[e.issue] ?? `PayPal respondió ${e.status} ${e.issue || ''}`.trim()
-      throw new Error(`PayPal: ${why} (USD ${usdValue(usd)})`)
+      throw new Error(`PayPal: ${why} (USD ${usdValue(usd)})`, { cause: e })
     }
     throw e
   }

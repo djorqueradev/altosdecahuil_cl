@@ -2,6 +2,7 @@ import 'server-only'
 import webpush from 'web-push'
 import { env } from '@/lib/env'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { logError } from '@/lib/errors'
 
 /**
  * Notificaciones push para el panel (app instalada en el celular o el navegador del computador).
@@ -52,11 +53,11 @@ export async function notifyAdmins(msg: PushMessage) {
           const code = (e as { statusCode?: number }).statusCode
           // El dispositivo desactivó las notificaciones o desinstaló la app: lo sacamos de la lista.
           if (code === 404 || code === 410) await db.from('push_subscriptions').delete().eq('id', s.id)
-          else console.error('push', code, e instanceof Error ? e.message : e)
+          else await logError({ category: 'notificacion', message: `No llegó la notificación "${msg.title}" a un dispositivo (${code ?? 'sin respuesta'})`, error: e, key: `push-${code}` })
         }
       }),
     )
   } catch (e) {
-    console.error('notifyAdmins', e)
+    await logError({ category: 'notificacion', message: `No se pudo enviar la notificación "${msg.title}"`, error: e, key: 'push-general' })
   }
 }

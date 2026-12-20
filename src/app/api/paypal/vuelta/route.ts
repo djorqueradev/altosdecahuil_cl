@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { finishPayPalPayment } from '@/lib/payments'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { logError } from '@/lib/errors'
 
 /**
  * Regreso desde PayPal. ?p=<id del pago>; PayPal agrega ?token=<order>.
@@ -30,7 +31,7 @@ export async function GET(req: Request) {
     return NextResponse.redirect(retry('No se completó el pago en PayPal. Puedes intentarlo de nuevo.'))
   }
 
-  const r = await finishPayPalPayment(pay.id).catch((e) => (console.error('paypal vuelta', e), null))
+  const r = await finishPayPalPayment(pay.id).catch(async (e) => (await logError({ category: 'pago', message: 'El huésped volvió de PayPal pero no se pudo cobrar/confirmar el pago', error: e, bookingId: pay.booking_id, context: { pago: pay.id, order: pay.paypal_order_id } }), null))
   if (!r) return NextResponse.redirect(retry('No pudimos confirmar el pago con PayPal. Si se te cobró, escríbenos y lo revisamos.'))
   if (r.status === 'unpaid' && !(b?.source === 'direct' && b.status === 'pending')) return NextResponse.redirect(retry('El pago en PayPal no se completó. Puedes intentarlo de nuevo.'))
   return NextResponse.redirect(status)

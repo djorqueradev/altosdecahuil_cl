@@ -10,6 +10,7 @@ import { formatCLP } from '@/lib/money'
 import { getSettings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
+import { logError } from '@/lib/errors'
 
 const UUID_RE = /^[0-9a-f-]{36}$/i
 const back = (id: string, q: string) => redirect(`/reserva/${id}/gestionar?${q}`)
@@ -53,7 +54,13 @@ export async function cancelByGuestAction(id: string) {
     } catch (e) {
       refundOk = false
       refundError = e instanceof Error ? e.message : String(e)
-      console.error('Reembolso falló', e)
+      await logError({
+        category: 'devolucion',
+        message: `${b!.code}: no se pudo devolver ${formatCLP(q.refund)} por ${via} — ${refundError}`,
+        error: e,
+        bookingId: b!.id,
+        context: { reserva: b!.code, monto: q.refund, medio: via, origen: 'cancelación del huésped' },
+      })
     }
   }
 

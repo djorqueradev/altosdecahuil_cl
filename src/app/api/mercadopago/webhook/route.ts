@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { processOrder } from '@/lib/confirm'
 import { verifyWebhookSignature } from '@/lib/mercadopago'
+import { logError } from '@/lib/errors'
 
 // Mercado Pago avisa aquí cada cambio de una order (evento "Order (Mercado Pago)").
 export async function POST(req: Request) {
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
     await processOrder(dataId)
     return NextResponse.json({ ok: true })
   } catch (e) {
-    console.error('webhook MP', e)
+    await logError({ category: 'webhook', message: `No se pudo procesar el aviso de Mercado Pago (order ${dataId})`, error: e, context: { order: dataId }, key: 'webhook-procesar' })
     // 500 => Mercado Pago reintenta más tarde
     return NextResponse.json({ error: 'error procesando' }, { status: 500 })
   }

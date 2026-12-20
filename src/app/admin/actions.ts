@@ -668,3 +668,24 @@ export async function rotatePhoneCalendarAction(): Promise<{ ok: true; links: Ph
   if (!token) return { ok: false, error: 'No se pudo cambiar el enlace.' }
   return { ok: true, links: await phoneCalendarLinks(token) }
 }
+
+/* ---------------- Errores ---------------- */
+
+/** Marca un error como revisado (o lo reabre). */
+export async function resolveErrorAction(id: string, resolved = true): Promise<ActionResult> {
+  await requireAdmin()
+  const { error } = await supabaseAdmin()
+    .from('error_log')
+    .update(resolved ? { resolved_at: new Date().toISOString(), resolved_by: 'panel' } : { resolved_at: null, resolved_by: null })
+    .eq('id', id)
+  if (error) return fail(error.message)
+  return done(resolved ? 'Marcado como revisado.' : 'Reabierto.')
+}
+
+/** Marca todos los errores pendientes como revisados. */
+export async function resolveAllErrorsAction(): Promise<ActionResult> {
+  await requireAdmin()
+  const { error } = await supabaseAdmin().from('error_log').update({ resolved_at: new Date().toISOString(), resolved_by: 'panel' }).is('resolved_at', null)
+  if (error) return fail(error.message)
+  return done('Todos marcados como revisados.')
+}

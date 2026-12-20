@@ -1,6 +1,7 @@
 import 'server-only'
 import { addDays, todayInChile } from '@/lib/dates'
 import { env } from '@/lib/env'
+import { logError } from '@/lib/errors'
 import { formatCLP } from '@/lib/money'
 import { notifyAdmins } from '@/lib/push'
 import { getSettings, type Settings } from '@/lib/settings'
@@ -57,12 +58,12 @@ export async function sendEmail(
     })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) {
-      console.error('Resend error', res.status, body)
+      await logError({ category: 'correo', message: `No se envió "${email.subject}" a ${recipients.join(', ')}: ${(body as { message?: string }).message ?? `error ${res.status} de Resend`}`, error: Object.assign(new Error(`Resend ${res.status}`), { status: res.status, body }), context: { asunto: email.subject, para: recipients, tipo: opts.tag }, key: `resend-${res.status}-${(body as { message?: string }).message ?? ''}` })
       return { ok: false, error: (body as { message?: string }).message ?? `Error ${res.status} de Resend` }
     }
     return { ok: true, id: (body as { id?: string }).id }
   } catch (e) {
-    console.error('Resend error', e)
+    await logError({ category: 'correo', message: `No se envió "${email.subject}": no se pudo conectar con Resend`, error: e, context: { asunto: email.subject, para: recipients }, key: 'resend-conexion' })
     return { ok: false, error: 'No se pudo conectar con Resend.' }
   }
 }

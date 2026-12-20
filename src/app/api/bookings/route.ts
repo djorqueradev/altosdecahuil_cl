@@ -10,6 +10,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { syncChannels } from '@/lib/sync'
 import { MAX_PETS_PER_CABIN, partyGuests, splitParty, type Party } from '@/lib/guests'
 import type { Booking } from '@/lib/types'
+import { logError } from '@/lib/errors'
 
 const Body = z.object({
   /** Slug de la cabaña, o "auto" para que asignemos una libre (las dos son iguales). */
@@ -116,7 +117,7 @@ export async function POST(req: Request) {
       await db.from('bookings').update({ mp_order_id: order.id }).in('id', ids)
       return NextResponse.json({ bookingId: first.booking.id, checkoutUrl: order.checkout_url })
     } catch (e) {
-      console.error(e)
+      await logError({ category: 'pago', message: 'Mercado Pago no creó el pago de una reserva web (las dos cabañas)', error: e, bookingId: ids[0] })
       await db.from('bookings').update({ status: 'cancelled', admin_alert: 'No se pudo crear el pago en Mercado Pago' }).in('id', ids)
       return NextResponse.json({ error: 'No pudimos conectar con Mercado Pago. Inténtalo en unos minutos.' }, { status: 502 })
     }
@@ -180,7 +181,7 @@ export async function POST(req: Request) {
     await db.from('bookings').update({ mp_order_id: order.id }).eq('id', booking.id)
     return NextResponse.json({ bookingId: booking.id, checkoutUrl: order.checkout_url })
   } catch (e) {
-    console.error(e)
+    await logError({ category: 'pago', message: `${booking.code}: Mercado Pago no creó el pago de una reserva web`, error: e, bookingId: booking.id })
     // Libera las fechas si no pudimos abrir el pago
     await db.from('bookings').update({ status: 'cancelled', admin_alert: 'No se pudo crear el pago en Mercado Pago' }).eq('id', booking.id)
     return NextResponse.json({ error: 'No pudimos conectar con Mercado Pago. Inténtalo en unos minutos.' }, { status: 502 })

@@ -4,7 +4,7 @@ import { LogoMark } from '@/components/logo'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
-import { IconBan, IconCalendar, IconList, IconLogout, IconSync, IconUsers } from '@/components/icons'
+import { IconAlert, IconBan, IconCalendar, IconList, IconLogout, IconSync, IconUsers } from '@/components/icons'
 import { syncNowAction } from '../actions'
 import { AutoSync } from './auto-sync'
 import { useAdmin } from './admin-provider'
@@ -41,7 +41,7 @@ const NAV = [
   { href: '/admin/configuracion', label: 'Configuración', Icon: IconGear, short: 'Ajustes' },
 ]
 
-export function Shell({ email, signOut, children }: { email: string; signOut: () => Promise<void>; children: ReactNode }) {
+export function Shell({ email, signOut, errorCount = 0, children }: { email: string; signOut: () => Promise<void>; errorCount?: number; children: ReactNode }) {
   const path = usePathname()
   const { openNewBooking, openBlock, run } = useAdmin()
   const [syncing, setSyncing] = useState(false)
@@ -73,6 +73,11 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
               </Link>
             )
           })}
+          <Link href="/admin/errores" aria-current={isActive('/admin/errores') ? 'page' : undefined} className={`fx-side flex items-center gap-3 rounded-[10px] px-3 py-[10px] ${isActive('/admin/errores') ? 'bg-surface-2 text-cream' : 'text-sub'}`}>
+            <IconAlert size={18} className={errorCount ? 'text-[#F4B4AC]' : isActive('/admin/errores') ? 'text-amber' : ''} />
+            Errores
+            {errorCount > 0 && <span className="ml-auto rounded-full bg-[#C4523F] px-2 py-0.5 text-[11px] font-bold tabular-nums text-cream">{errorCount > 99 ? '99+' : errorCount}</span>}
+          </Link>
         </nav>
         <div className="mt-auto flex flex-col gap-3 px-2.5 text-xs text-muted">
           <button
@@ -95,6 +100,12 @@ export function Shell({ email, signOut, children }: { email: string; signOut: ()
       <header className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-cream/[0.06] bg-[#0B0A09] px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:hidden">
         <Link href="/admin" className="flex min-w-0 items-center gap-2.5 font-display text-[22px] font-semibold leading-none"><LogoMark size={34} bg="#0B0A09" compact className="shrink-0" /><span className="truncate">Altos de Cahuil</span></Link>
         <div className="flex shrink-0 items-center gap-2">
+          {errorCount > 0 && (
+            <Link href="/admin/errores" aria-label={`${errorCount} errores sin revisar`} className="relative flex h-10 w-10 items-center justify-center rounded-full border border-[#C4523F]/60 text-[#F4B4AC]">
+              <IconAlert size={18} />
+              <span className="absolute -right-1 -top-1 min-w-[18px] rounded-full bg-[#C4523F] px-1 text-center text-[10px] font-bold leading-[18px] text-cream">{errorCount > 9 ? '9+' : errorCount}</span>
+            </Link>
+          )}
           <button type="button" aria-label="Bloquear fechas" onClick={() => openBlock()} className="fx-ghost flex h-10 w-10 items-center justify-center rounded-full border border-cream/15"><IconBan size={18} /></button>
           <button type="button" onClick={() => openNewBooking()} className="fx-btn flex h-10 items-center gap-1.5 rounded-full bg-amber px-4 text-sm font-bold text-amber-ink"><span className="text-lg leading-none">+</span> Reserva</button>
         </div>

@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { requireAdmin } from '@/lib/admin-auth'
 import { getAllCabinsAdmin } from '@/lib/data'
 import { getSettings } from '@/lib/settings'
+import { openErrorCount } from '../_lib/queries'
 import { signOut } from '../actions'
 import { AdminProvider } from '../_components/admin-provider'
 import { Shell } from '../_components/shell'
@@ -10,7 +11,7 @@ export const metadata: Metadata = { title: { default: 'Panel', template: '%s · 
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdmin()
-  const [cabins, settings] = await Promise.all([getAllCabinsAdmin(), getSettings()])
+  const [cabins, settings, errorCount] = await Promise.all([getAllCabinsAdmin(), getSettings(), openErrorCount().catch(() => null)])
   return (
     <AdminProvider
       times={{ checkIn: settings.check_in_from || '14:00', checkOut: settings.check_out_until || '12:00' }}
@@ -24,7 +25,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         min_nights: c.min_nights,
       }))}
     >
-      <Shell email={user.email ?? ''} signOut={signOut}>
+      <Shell email={user.email ?? ''} signOut={signOut} errorCount={errorCount ?? 0}>
         {children}
       </Shell>
     </AdminProvider>

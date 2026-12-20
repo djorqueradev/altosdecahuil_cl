@@ -128,3 +128,18 @@ export async function loadCleanings(): Promise<{ cabin_id: string; cleaned_at: s
   const { data, error } = await supabaseAdmin().from('cabin_cleanings').select('cabin_id, cleaned_at').gte('cleaned_at', since)
   return error ? [] : data ?? []
 }
+
+/** Errores sin revisar (null si aún no existe la tabla error_log). */
+export async function openErrorCount(): Promise<number | null> {
+  const { count, error } = await supabaseAdmin().from('error_log').select('id', { count: 'exact', head: true }).is('resolved_at', null)
+  return error ? null : (count ?? 0)
+}
+
+/** Lista para Panel → Errores. */
+export async function loadErrors(all: boolean): Promise<{ rows: import('@/lib/errors').ErrorRow[]; missing: boolean }> {
+  let q = supabaseAdmin().from('error_log').select('*').order('last_seen_at', { ascending: false }).limit(200)
+  if (!all) q = q.is('resolved_at', null)
+  const { data, error } = await q
+  if (error) return { rows: [], missing: true }
+  return { rows: (data ?? []) as import('@/lib/errors').ErrorRow[], missing: false }
+}

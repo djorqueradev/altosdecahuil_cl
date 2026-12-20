@@ -8,6 +8,7 @@ import { capturePayPalOrder, createPayPalOrder, getPayPalOrder, orderCapture, pa
 import { getSettings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
+import { logError } from '@/lib/errors'
 
 export type PaymentKind = 'deposit' | 'full' | 'balance' | 'manual' | 'adjust'
 
@@ -118,7 +119,7 @@ export async function startLinkPayment(b: BookingWithCabin, kind: 'deposit' | 'f
     await db.from('payments').update({ mp_order_id: order.id }).eq('id', row.id)
     return { url: order.checkout_url }
   } catch (e) {
-    console.error('startLinkPayment', e)
+    await logError({ category: 'pago', message: `${b.code}: Mercado Pago no creó el link de pago (${formatCLP(opt.amount)})`, error: e, bookingId: b.id, context: { reserva: b.code, monto: opt.amount, tipo: opt.kind } })
     await db.from('payments').update({ status: 'failed', note: String(e instanceof Error ? e.message : e).slice(0, 300) }).eq('id', row.id)
     return { error: 'Mercado Pago no respondió. Intenta de nuevo en un momento.' }
   }
@@ -139,7 +140,7 @@ async function startPayPalPayment(b: BookingWithCabin, opt: { kind: string; amou
     .select('id')
     .single()
   if (error || !row) {
-    console.error('startPayPalPayment', error?.message)
+    await logError({ category: 'pago', message: `${b.code}: no se pudo registrar el pago con PayPal (¿falta el SQL de PayPal?)`, error: error ?? undefined, bookingId: b.id })
     return { error: 'No pudimos iniciar el pago con PayPal. Intenta con Mercado Pago.' }
   }
   const back = `${env.siteUrl()}/api/paypal/vuelta?p=${row.id}`
@@ -155,7 +156,7 @@ async function startPayPalPayment(b: BookingWithCabin, opt: { kind: string; amou
     await db.from('payments').update({ paypal_order_id: order.id }).eq('id', row.id)
     return { url: order.approveUrl }
   } catch (e) {
-    console.error('startPayPalPayment', e)
+    await logError({ category: 'pago', message: `${b.code}: PayPal no creó el pago (USD ${usdValue(usd)})`, error: e, bookingId: b.id, context: { reserva: b.code, monto: opt.amount, usd, tipo: opt.kind } })
     await db.from('payments').update({ status: 'failed', note: String(e instanceof Error ? e.message : e).slice(0, 300) }).eq('id', row.id)
     return { error: 'PayPal no respondió. Intenta de nuevo en un momento o paga con Mercado Pago.' }
   }
@@ -192,6 +193,7 @@ export async function finishPayPalPayment(payId: string): Promise<{ status: 'pai
     set: { paypal_capture_id: cap.id, note: `USD ${usdValue(usd)}${pay.surcharge_percent ? ` (recargo ${pay.surcharge_percent}% incluido)` : ''}` },
     alert: ok ? null : `Pago por PayPal de USD ${usdValue(usd)} (se esperaban USD ${usdValue(expected)}): revisar.`,
   })
+  if (!ok) await logError({ category: 'pago', message: `Pago por PayPal de USD ${usdValue(usd)}, se esperaban USD ${usdValue(expected)}`, bookingId: pay.booking_id, context: { captura: cap } })
   return { status: 'paid', bookingId: pay.booking_id }
 }
 
@@ -248,6 +250,7 @@ async function applyPayment(pay: Payment, r: { paid: number; method: PayMethod; 
       .maybeSingle()
     if (error) {
       const alert = `Pagó ${what} (${formatCLP(paid)}) por ${via}, pero las fechas ya están ocupadas: contactar al huésped y reembolsar.`
+      await logError({ category: 'pago', message: `${b.code}: ${alert}`, error, bookingId: b.id })
       await db.from('bookings').update({ amount_paid: amountPaid, admin_alert: alert }).eq('id', b.id)
       await sendOwnerAlert(`URGENTE: ${b.code} pagó sin fechas disponibles`, alert, b).catch(() => null)
       return load()
@@ -351,7 +354,7 @@ export async function reconcilePayPal() {
   if (error) return 0
   let n = 0
   for (const row of data ?? []) {
-    const r = await finishPayPalPayment(row.id).catch((e) => (console.error('reconcilePayPal', e), null))
+    const r = await finishPayPalPayment(row.id).catch(async (e) => (await logError({ category: 'pago', message: 'No se pudo revisar/cobrar un pago de PayPal pendiente', error: e, context: { pago: row.id } }), null))
     if (r?.status === 'paid') n++
   }
   return n
