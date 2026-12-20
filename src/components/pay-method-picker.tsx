@@ -1,9 +1,10 @@
 'use client'
 
 import { MercadoPagoLogo } from '@/components/mercadopago-logo'
+import { PayPalMark } from '@/components/paypal-mark'
 import { formatCLP } from '@/lib/money'
 
-export type PayPalOffer = { surcharge: number; rate: number }
+export type PayPalOffer = { surcharge: number; rate: number; clientId: string }
 export type PayMethod = 'mercadopago' | 'paypal'
 
 /** Dólares que se cobran por PayPal (mismo cálculo que el servidor). */
@@ -43,6 +44,7 @@ export function PayMethodPicker({ value, onChange, amount, paypal }: { value: Pa
             {paypal.surcharge > 0 && <> Incluye un recargo de {paypal.surcharge}% por la comisión de PayPal, que no es reembolsable.</>}
           </span>
           <span className="mt-1 block text-[12px] text-muted">Dólar de hoy: {formatCLP(Math.round(paypal.rate))}. Equivale a {formatCLP(amount)}{paypal.surcharge > 0 ? ` + ${paypal.surcharge}%` : ''}.</span>
+          <PayPalMark clientId={paypal.clientId} className="mt-2.5" />
         </span>
       </label>
     </fieldset>

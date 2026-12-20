@@ -36,12 +36,19 @@ export type PayMethod = 'mercadopago' | 'paypal'
 export const METHOD_NAME: Record<string, string> = { mercadopago: 'Mercado Pago', paypal: 'PayPal' }
 
 /** Lo que se le muestra al huésped si puede elegir PayPal: recargo y dólar del día. null = no se ofrece. */
-export async function paypalOffer(): Promise<{ surcharge: number; rate: number } | null> {
+export async function paypalOffer(): Promise<{ surcharge: number; rate: number; clientId: string } | null> {
+  const clientId = await paypalClientId()
+  if (!clientId) return null
+  const s = await getSettings()
+  const rate = await clpPerUsd()
+  return rate ? { surcharge: Math.max(0, Number(s.paypal_surcharge_percent) || 0), rate, clientId } : null
+}
+
+/** Client ID público de PayPal si el pago con PayPal está activo (para mostrar su marca oficial). */
+export async function paypalClientId(): Promise<string | null> {
   if (!paypalConfigured()) return null
   const s = await getSettings()
-  if (!s.paypal_enabled) return null
-  const rate = await clpPerUsd()
-  return rate ? { surcharge: Math.max(0, Number(s.paypal_surcharge_percent) || 0), rate } : null
+  return s.paypal_enabled ? (process.env.PAYPAL_CLIENT_ID ?? null) : null
 }
 
 type BookingWithCabin = Booking & { cabins?: { name: string; slug: string } | null }

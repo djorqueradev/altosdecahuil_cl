@@ -1,11 +1,13 @@
 import Link from 'next/link'
 import { LogoMark } from '@/components/logo'
-import { PaidWithMercadoPago } from '@/components/mercadopago-logo'
+import { MercadoPagoLogo } from '@/components/mercadopago-logo'
+import { PayPalMark } from '@/components/paypal-mark'
+import { paypalClientId } from '@/lib/payments'
 import { site } from '@/lib/site'
 import { getSettings, phoneHref, whatsappHref } from '@/lib/settings'
 
 export async function SiteFooter() {
-  const s = await getSettings()
+  const [s, ppClient] = await Promise.all([getSettings(), paypalClientId().catch(() => null)])
   return (
     <footer className="border-t border-line">
       <div className="mx-auto flex max-w-[1440px] flex-wrap justify-between gap-10 px-5 pb-28 pt-16 md:px-[5%] md:pb-12">
@@ -38,7 +40,11 @@ export async function SiteFooter() {
             </a>
           ))}
         </div>
-        <PaidWithMercadoPago className="basis-full justify-end border-t border-line pt-4" />
+        <div className="flex basis-full flex-wrap items-center justify-end gap-x-1 gap-y-2 border-t border-line pt-4">
+          <span className="text-xs uppercase tracking-[2px] text-muted/80">Pagos seguros con</span>
+          <MercadoPagoLogo />
+          {ppClient && <PayPalMark clientId={ppClient} lazy className="ml-3" />}
+        </div>
       </div>
     </footer>
   )
