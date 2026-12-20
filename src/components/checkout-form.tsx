@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { GuestPicker } from '@/components/guest-picker'
 import { MercadoPagoLogo } from '@/components/mercadopago-logo'
+import { PayMethodPicker, formatUSD, paypalUsd, type PayMethod, type PayPalOffer } from '@/components/pay-method-picker'
 import { MIN_AGE, partyGuests, type Party } from '@/lib/guests'
 import { formatCLP } from '@/lib/money'
 
-type Props = { cabinSlug: string; checkIn: string; checkOut: string; initialParty: Party; maxPeople: number; maxPets: number; total: number }
+type Props = { cabinSlug: string; checkIn: string; checkOut: string; initialParty: Party; maxPeople: number; maxPets: number; total: number; paypal?: PayPalOffer | null }
 
 const input =
   'fx-field min-h-[50px] rounded-[10px] border border-cream/20 bg-surface px-3.5 text-base text-cream placeholder:text-muted/70'
@@ -16,8 +17,10 @@ const label = 'flex flex-col gap-2 text-sm font-semibold'
 const legend = 'mb-5 p-0 text-[13px] font-bold uppercase tracking-[3px] text-amber'
 const PENDING_KEY = 'ac_pending_booking'
 
-export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPeople, maxPets, total }: Props) {
+export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPeople, maxPets, total, paypal }: Props) {
   const [party, setParty] = useState<Party>(initialParty)
+  const [method, setMethod] = useState<PayMethod>('mercadopago')
+  const viaPayPal = method === 'paypal' && !!paypal
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -77,6 +80,7 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
           document: fd.get('document'),
           arrivalWindow: fd.get('arrivalWindow'),
           notes: fd.get('notes'),
+          method: viaPayPal ? 'paypal' : 'mercadopago',
         }),
       })
       const data = await res.json()
@@ -125,15 +129,19 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
 
       <fieldset className="flex flex-col gap-4 border-0 p-0">
         <legend className={legend}>Pago</legend>
-        <div className="flex flex-col gap-1 rounded-[14px] border border-amber bg-surface p-5 sm:flex-row sm:items-center sm:gap-4">
-          <MercadoPagoLogo width={168} className="-my-3 -ml-5" />
-          <div>
-            <p className="sr-only">Mercado Pago</p>
-            <p className="text-[15px] leading-relaxed text-sub">
-              Paga con tarjeta de crédito, débito o saldo en Mercado Pago. Al pagar, tu reserva queda confirmada al instante.
-            </p>
+        {paypal ? (
+          <PayMethodPicker value={method} onChange={setMethod} amount={total} paypal={paypal} />
+        ) : (
+          <div className="flex flex-col gap-1 rounded-[14px] border border-amber bg-surface p-5 sm:flex-row sm:items-center sm:gap-4">
+            <MercadoPagoLogo width={168} className="-my-3 -ml-5" />
+            <div>
+              <p className="sr-only">Mercado Pago</p>
+              <p className="text-[15px] leading-relaxed text-sub">
+                Paga con tarjeta de crédito, débito o saldo en Mercado Pago. Al pagar, tu reserva queda confirmada al instante.
+              </p>
+            </div>
           </div>
-        </div>
+        )}
         <label className="flex items-start gap-3 text-sm leading-normal text-sub">
           <input type="checkbox" name="accept" className="mt-0.5 h-5 w-5 shrink-0 accent-amber" />
           <span>
@@ -161,11 +169,17 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
           className="fx-btn flex min-h-[60px] items-center justify-center gap-3 rounded-xl bg-amber text-[17px] font-bold text-amber-ink"
         >
           {loading && <span aria-hidden="true" className="fx-spin h-5 w-5 rounded-full border-2 border-amber-ink/30 border-t-amber-ink" />}
-          {loading ? 'Conectando con Mercado Pago…' : `Pagar ${formatCLP(total)} con Mercado Pago`}
+          {viaPayPal
+            ? loading
+              ? 'Conectando con PayPal…'
+              : `Pagar ${formatUSD(paypalUsd(total, paypal!))} con PayPal`
+            : loading
+              ? 'Conectando con Mercado Pago…'
+              : `Pagar ${formatCLP(total)} con Mercado Pago`}
         </button>
         <div className="flex flex-wrap items-center justify-center gap-x-1 text-center text-[13px] text-muted">
-          <span>Serás redirigido a Mercado Pago para completar el pago de forma segura.</span>
-          <MercadoPagoLogo />
+          <span>Serás redirigido a {viaPayPal ? 'PayPal' : 'Mercado Pago'} para completar el pago de forma segura.</span>
+          {!viaPayPal && <MercadoPagoLogo />}
         </div>
       </fieldset>
     </form>

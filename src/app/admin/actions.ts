@@ -499,6 +499,13 @@ export async function saveSettingsAction(fd: FormData) {
       .eq('id', 1)
     if (e2) back('/admin/configuracion', { error: 'Lo demás se guardó, pero falta correr el SQL de pagos en Supabase para el abono y el plazo del link.' })
   }
+  if (fd.has('paypal_surcharge_percent')) {
+    const { error: e3 } = await supabaseAdmin()
+      .from('settings')
+      .update({ paypal_enabled: fd.get('paypal_enabled') === 'on', paypal_surcharge_percent: Math.min(30, Math.max(0, int(fd, 'paypal_surcharge_percent'))) })
+      .eq('id', 1)
+    if (e3) back('/admin/configuracion', { error: 'Lo demás se guardó, pero falta correr el SQL de PayPal en Supabase.' })
+  }
   revalidatePath('/', 'layout')
   back('/admin/configuracion', { ok: 'Configuración guardada.' })
 }

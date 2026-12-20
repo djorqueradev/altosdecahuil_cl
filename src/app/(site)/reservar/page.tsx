@@ -9,6 +9,7 @@ import { diffDays, formatDate, isISODate, todayInChile } from '@/lib/dates'
 import { MAX_PETS_PER_CABIN, partyFromParams, partyGuests } from '@/lib/guests'
 import { formatCLP } from '@/lib/money'
 import { site } from '@/lib/site'
+import { paypalOffer } from '@/lib/payments'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Completa tu reserva', robots: { index: false } }
@@ -96,7 +97,7 @@ export default async function CheckoutPage(props: PageProps<'/reservar'>) {
             ← Volver a las fechas
           </Link>
           <h1 className="mb-10 mt-3.5 font-display text-[clamp(40px,4.4vw,60px)] font-medium leading-none">Completa tu reserva</h1>
-          <CheckoutForm cabinSlug={both ? 'both' : auto ? 'auto' : cabin.slug} checkIn={llegada} checkOut={salida} initialParty={party} maxPeople={maxPeople} maxPets={MAX_PETS_PER_CABIN * (both ? Math.max(2, capacityAll / cabin.capacity) : 1)} total={total} />
+          <CheckoutForm cabinSlug={both ? 'both' : auto ? 'auto' : cabin.slug} checkIn={llegada} checkOut={salida} initialParty={party} maxPeople={maxPeople} maxPets={MAX_PETS_PER_CABIN * (both ? Math.max(2, capacityAll / cabin.capacity) : 1)} total={total} paypal={both ? null : await paypalOffer()} />
         </div>
 
         <aside aria-label="Resumen de la reserva" className="fx-up fx-d2 min-w-0 flex-[1_1_360px] overflow-hidden rounded-2xl bg-surface md:sticky md:top-8">

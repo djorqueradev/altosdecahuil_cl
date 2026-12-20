@@ -109,17 +109,20 @@ function stayRows(b: Booking, cabin: EmailCabin, s: Settings): Row[] {
   ]
 }
 
+const VIA: Record<string, string> = { mercadopago: 'Mercado Pago', paypal: 'PayPal' }
+const via = (b: Booking) => VIA[b.payment_method ?? ''] ?? 'Mercado Pago'
+
 function moneyRows(b: Booking): Row[] {
   const due = b.total - b.amount_paid
   if (b.source === 'manual' || due > 0) {
     const rows: Row[] = [{ label: 'Total de la estadía', value: formatCLP(b.total), strong: true }]
-    if (b.amount_paid > 0) rows.push({ label: 'Abonado', value: formatCLP(b.amount_paid), hint: b.payment_method === 'mercadopago' ? 'Mercado Pago' : undefined })
+    if (b.amount_paid > 0) rows.push({ label: 'Abonado', value: formatCLP(b.amount_paid), hint: VIA[b.payment_method ?? ''] })
     if (due > 0) rows.push({ label: 'Saldo por pagar', value: formatCLP(due), hint: 'Se paga al llegar (o antes, con Mercado Pago)' })
     return rows
   }
   const rows: Row[] = [{ label: `Estadía (${nightsLabel(b.nights)})`, value: formatCLP(b.subtotal) }]
   if (b.cleaning_fee > 0) rows.push({ label: 'Aseo', value: formatCLP(b.cleaning_fee) })
-  rows.push({ label: 'Total pagado', value: formatCLP(b.amount_paid || b.total), strong: true, hint: 'Mercado Pago' })
+  rows.push({ label: 'Total pagado', value: formatCLP(b.amount_paid || b.total), strong: true, hint: via(b) })
   return rows
 }
 
@@ -223,7 +226,7 @@ export function guestConfirmed(ctx: EmailContext): Email {
       textStay(b, cabin, s),
       b.source === 'manual' || due > 0
         ? text(`Total: ${formatCLP(b.total)}`, b.amount_paid > 0 && `Abonado: ${formatCLP(b.amount_paid)}`, due > 0 && `Saldo por pagar: ${formatCLP(due)} (se paga al llegar, o antes aquí: ${payUrl(siteUrl, b)})`)
-        : `Total pagado: ${formatCLP(b.amount_paid || b.total)} (Mercado Pago)`,
+        : `Total pagado: ${formatCLP(b.amount_paid || b.total)} (${via(b)})`,
       '',
       `Ver tu reserva: ${bookingUrl}`,
       `Agregar al calendario: ${icsUrl}`,

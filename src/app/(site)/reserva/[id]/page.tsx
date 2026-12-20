@@ -8,7 +8,7 @@ import { IconChat, IconCheck, IconMail } from '@/components/icons'
 import { processOrder } from '@/lib/confirm'
 import { formatDateShort } from '@/lib/dates'
 import { getOrder, type MPOrder } from '@/lib/mercadopago'
-import type { Payment } from '@/lib/payments'
+import { finishPayPalPayment, type Payment } from '@/lib/payments'
 import { formatCLP } from '@/lib/money'
 import { site } from '@/lib/site'
 import { getSettings, whatsappHref } from '@/lib/settings'
@@ -37,10 +37,22 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
   const param = (k: string) => (typeof sp[k] === 'string' ? (sp[k] as string) : '')
   const mpStatus = param('status') || param('collection_status')
   let order: MPOrder | null = null
-  const fromLink = param('pago') === 'link'
+  const fromPayPal = param('pago') === 'paypal'
+  const fromLink = param('pago') === 'link' || fromPayPal
   // Pago por link (abono, total o saldo): revisamos el último intento.
   let linkPay: Payment | null = null
-  if (fromLink || booking.source === 'manual') {
+  if (fromPayPal) {
+    const lastPayPal = async () => {
+      const { data: rows } = await supabaseAdmin().from('payments').select('*').eq('booking_id', id).eq('method', 'paypal').order('created_at', { ascending: false }).limit(1)
+      return ((rows ?? [])[0] as Payment | undefined) ?? null
+    }
+    linkPay = await lastPayPal()
+    if (linkPay && linkPay.status === 'pending' && linkPay.paypal_order_id) {
+      await finishPayPalPayment(linkPay.id).catch((e) => console.error(e))
+      booking = (await load(id))!
+      linkPay = await lastPayPal()
+    }
+  } else if (fromLink || booking.source === 'manual') {
     const lastLinkPay = async () => {
       const { data: rows } = await supabaseAdmin().from('payments').select('*').eq('booking_id', id).not('mp_order_id', 'is', null).order('created_at', { ascending: false }).limit(1)
       return ((rows ?? [])[0] as Payment | undefined) ?? null
@@ -67,6 +79,7 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
   const linkPaid = linkPay?.status === 'paid'
   // Pago en curso: Mercado Pago dijo aprobado/pendiente o la order tiene un pago que aún se procesa.
   const inFlight =
+    (fromPayPal && linkPay?.status === 'pending' && !!linkPay.paypal_capture_id) ||
     mpStatus === 'approved' ||
     mpStatus === 'pending' ||
     mpStatus === 'in_process' ||

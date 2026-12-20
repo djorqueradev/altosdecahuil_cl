@@ -7,7 +7,7 @@ import { MercadoPagoLogo } from '@/components/mercadopago-logo'
 import { nightsText } from '@/lib/cancellation'
 import { formatDateShort } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { linkPayable, paymentOptions } from '@/lib/payments'
+import { linkPayable, paymentOptions, paypalOffer } from '@/lib/payments'
 import { getSettings, whatsappHref } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
@@ -27,7 +27,7 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
   const b = data as (Booking & { cabins: { name: string; slug: string; capacity: number } }) | null
   if (!b) notFound()
 
-  const s = await getSettings()
+  const [s, paypal] = await Promise.all([getSettings(), paypalOffer()])
   const wa = whatsappHref(s, `Hola, tengo una consulta sobre el pago de mi reserva ${b.code}`)
   const error = typeof sp.error === 'string' ? sp.error : null
   const opt = paymentOptions(b)
@@ -76,12 +76,12 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
                   ? 'Esta reserva fue cancelada.'
                   : 'El plazo para pagar terminó y las fechas se liberaron. Escríbenos y vemos si siguen disponibles.'
                 : balance
-                  ? 'Puedes pagar el saldo ahora con Mercado Pago, o al llegar.'
+                  ? `Puedes pagar el saldo ahora con Mercado Pago${paypal ? ' o PayPal' : ''}, o al llegar.`
                   : needsData
-                    ? `Te apartamos estas fechas. Completa tus datos y ${opt.deposit ? 'elige si dejas un abono o pagas el total' : 'paga con Mercado Pago'}: la reserva queda confirmada al instante.`
+                    ? `Te apartamos estas fechas. Completa tus datos y ${opt.deposit ? 'elige si dejas un abono o pagas el total' : `paga con Mercado Pago${paypal ? ' o PayPal' : ''}`}: la reserva queda confirmada al instante.`
                     : opt.deposit
                       ? 'Elige si dejas un abono para asegurar tus fechas o pagas el total de una vez.'
-                      : 'Paga con Mercado Pago y tu reserva queda confirmada al instante.'}
+                      : `Paga con Mercado Pago${paypal ? ' o PayPal' : ''} y tu reserva queda confirmada al instante.`}
           </p>
         </div>
 
@@ -115,15 +115,16 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
             maxPets={MAX_PETS_PER_CABIN}
             choices={choiceList}
             deadline={deadline}
+            paypal={paypal}
           />
         )}
 
         {payable && !needsData && (
           <form action={payLinkAction.bind(null, b.id)} className="flex flex-col gap-4 rounded-[18px] border border-cream/12 bg-surface/90 p-5 backdrop-blur-md md:p-6">
-            <PayChoices total={b.total} choices={choiceList} />
+            <PayChoices total={b.total} choices={choiceList} paypal={paypal} />
             {deadline && <p className="text-[14px] text-amber-light">Guardamos tus fechas hasta el {deadline}.</p>}
             <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] text-muted">
-              <span>Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.</span>
+              <span>{paypal ? 'Pagas en el sitio seguro de Mercado Pago o PayPal.' : 'Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.'}</span>
               <MercadoPagoLogo />
             </div>
           </form>

@@ -15,16 +15,18 @@ async function load(id: string) {
   return data as B | null
 }
 
+const methodOf = (fd: FormData) => (fd.get('method') === 'paypal' ? 'paypal' : 'mercadopago')
+
 const kindOf = (fd: FormData) => {
   const k = String(fd.get('kind') ?? '')
   return k === 'deposit' || k === 'balance' ? k : 'full'
 }
 
-/** El huésped eligió cuánto pagar (abono, total o saldo): lo mandamos a Mercado Pago. */
+/** El huésped eligió cuánto pagar (abono, total o saldo) y con qué: lo mandamos a Mercado Pago o PayPal. */
 export async function payLinkAction(id: string, fd: FormData) {
   const b = await load(id)
   if (!b) redirect('/')
-  const r = await startLinkPayment(b!, kindOf(fd))
+  const r = await startLinkPayment(b!, kindOf(fd), methodOf(fd))
   if ('error' in r) redirect(`/reserva/${id}/pagar?error=${encodeURIComponent(r.error)}`)
   redirect(r.url)
 }
@@ -80,7 +82,7 @@ export async function completeAndPayAction(id: string, _prev: GuestFormState, fd
   const fresh = await load(id)
   if (!fresh) return { error: 'No encontramos esta reserva.' }
   if (fresh.guest_first_name === GUEST_TBD) return { error: 'Escribe tu nombre.' }
-  const r = await startLinkPayment(fresh, kindOf(fd))
+  const r = await startLinkPayment(fresh, kindOf(fd), methodOf(fd))
   if ('error' in r) return { error: r.error }
   redirect(r.url)
 }

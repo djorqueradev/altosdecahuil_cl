@@ -230,6 +230,7 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
                     <span>
                       <span className="font-semibold">{KIND[p.kind] ?? 'Pago'}</span>
                       <span className="text-muted"> · {METHOD(p.method)} · {p.paid_at ? new Date(p.paid_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''}</span>
+                      {p.method === 'paypal' && p.note && <span className="text-muted"> · {p.note}</span>}
                       {p.refunded > 0 && <span className="text-amber-light"> · devuelto {formatCLP(p.refunded)}</span>}
                     </span>
                     <span className={`font-semibold tabular-nums ${p.amount < 0 ? 'text-amber-light' : 'text-[#A7E3BC]'}`}>{formatCLP(p.amount)}</span>

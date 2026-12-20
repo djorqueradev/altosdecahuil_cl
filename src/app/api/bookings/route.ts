@@ -4,6 +4,7 @@ import { getBusyRanges, getCabin, getCabins } from '@/lib/data'
 import { addDays, nightIsBusy } from '@/lib/dates'
 import { isISODate } from '@/lib/dates'
 import { createOrder } from '@/lib/mercadopago'
+import { startLinkPayment } from '@/lib/payments'
 import { getSettings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { syncChannels } from '@/lib/sync'
@@ -26,6 +27,8 @@ const Body = z.object({
   document: z.string().trim().max(30).optional().nullable(),
   arrivalWindow: z.string().trim().max(60).optional().nullable(),
   notes: z.string().trim().max(1000).optional().nullable(),
+  /** Medio de pago: Mercado Pago (pesos) o PayPal (dólares, solo una cabaña). */
+  method: z.enum(['mercadopago', 'paypal']).optional(),
 })
 
 const ERRORS: Record<string, string> = {
@@ -162,6 +165,13 @@ export async function POST(req: Request) {
   }
   const booking = data as Booking
   await saveParty(booking.id, party)
+
+  if (b.method === 'paypal') {
+    const r = await startLinkPayment({ ...booking, cabins: { name: cabin.name, slug: cabin.slug } }, 'full', 'paypal')
+    if ('url' in r) return NextResponse.json({ bookingId: booking.id, checkoutUrl: r.url })
+    await db.from('bookings').update({ status: 'cancelled', expires_at: null, admin_alert: 'No se pudo crear el pago en PayPal' }).eq('id', booking.id)
+    return NextResponse.json({ error: r.error }, { status: 502 })
+  }
 
   try {
     const settings = await getSettings()

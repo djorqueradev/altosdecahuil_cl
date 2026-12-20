@@ -58,6 +58,7 @@ export const PAYMENT_METHODS = [
   { id: 'transferencia', label: 'Transferencia' },
   { id: 'efectivo', label: 'Efectivo' },
   { id: 'mercadopago', label: 'Mercado Pago' },
+  { id: 'paypal', label: 'PayPal' },
   { id: 'otro', label: 'Otro' },
 ]
 

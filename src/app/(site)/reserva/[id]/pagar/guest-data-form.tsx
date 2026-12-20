@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useActionState, useState } from 'react'
 import { GuestPicker } from '@/components/guest-picker'
 import { MercadoPagoLogo } from '@/components/mercadopago-logo'
+import type { PayPalOffer } from '@/components/pay-method-picker'
 import { MIN_AGE, type Party } from '@/lib/guests'
 import type { GuestFormState } from './actions'
 import { PayChoices } from './pay-choices'
@@ -25,6 +26,7 @@ export function GuestDataForm({
   maxPets,
   choices,
   deadline,
+  paypal,
 }: {
   action: (prev: GuestFormState, fd: FormData) => Promise<GuestFormState>
   defaults: Defaults
@@ -33,6 +35,7 @@ export function GuestDataForm({
   maxPets: number
   choices: Choice[]
   deadline: string | null
+  paypal?: PayPalOffer | null
 }) {
   const [state, formAction] = useActionState(action, {})
   const [party, setParty] = useState<Party>(initialParty)
@@ -72,7 +75,7 @@ export function GuestDataForm({
       </fieldset>
 
       <div className={`${card} gap-4`}>
-        <PayChoices total={0} choices={choices} beforeSubmit={
+        <PayChoices total={0} choices={choices} paypal={paypal} beforeSubmit={
           <div className="flex flex-col gap-3 text-[15px] text-sub">
             <label className="flex items-start gap-3">
               <input type="checkbox" name="accept" required className="mt-0.5 h-5 w-5 shrink-0 accent-amber" />
@@ -87,7 +90,7 @@ export function GuestDataForm({
         {state.error && <p role="alert" className="rounded-xl border border-[#e07a6a]/50 bg-[#e07a6a]/10 px-4 py-3 text-sm text-[#f3b9ae]">{state.error}</p>}
         {deadline && <p className="text-[14px] text-amber-light">Guardamos tus fechas hasta el {deadline}.</p>}
         <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] text-muted">
-          <span>Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.</span>
+          <span>{paypal ? 'Pagas en el sitio seguro de Mercado Pago o PayPal.' : 'Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.'}</span>
           <MercadoPagoLogo />
         </div>
       </div>

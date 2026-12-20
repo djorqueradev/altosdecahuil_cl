@@ -1,7 +1,11 @@
 import 'server-only'
 import { sendBookingConfirmed, sendOwnerAlert, sendPaymentReceived } from '@/lib/email'
+import { env } from '@/lib/env'
+import { clpPerUsd, usdWithSurcharge } from '@/lib/fx'
 import { createPaymentOrder, orderIsPaid, refundOrder, type MPOrder } from '@/lib/mercadopago'
 import { formatCLP } from '@/lib/money'
+import { capturePayPalOrder, createPayPalOrder, getPayPalOrder, orderCapture, paypalConfigured, refundPayPalCapture, usdValue } from '@/lib/paypal'
+import { getSettings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
 
@@ -20,6 +24,24 @@ export type Payment = {
   note: string | null
   paid_at: string | null
   created_at: string
+  /** PayPal (si la base ya tiene esas columnas). */
+  paypal_order_id?: string | null
+  paypal_capture_id?: string | null
+  currency?: string | null
+  amount_foreign?: number | string | null
+  surcharge_percent?: number | null
+}
+
+export type PayMethod = 'mercadopago' | 'paypal'
+export const METHOD_NAME: Record<string, string> = { mercadopago: 'Mercado Pago', paypal: 'PayPal' }
+
+/** Lo que se le muestra al huésped si puede elegir PayPal: recargo y dólar del día. null = no se ofrece. */
+export async function paypalOffer(): Promise<{ surcharge: number; rate: number } | null> {
+  if (!paypalConfigured()) return null
+  const s = await getSettings()
+  if (!s.paypal_enabled) return null
+  const rate = await clpPerUsd()
+  return rate ? { surcharge: Math.max(0, Number(s.paypal_surcharge_percent) || 0), rate } : null
 }
 
 type BookingWithCabin = Booking & { cabins?: { name: string; slug: string } | null }
@@ -56,10 +78,11 @@ export async function listPayments(bookingId: string): Promise<Payment[]> {
 }
 
 /** Crea la order de Mercado Pago por el monto elegido y devuelve a dónde mandar al huésped. */
-export async function startLinkPayment(b: BookingWithCabin, kind: 'deposit' | 'full' | 'balance'): Promise<{ url: string } | { error: string }> {
+export async function startLinkPayment(b: BookingWithCabin, kind: 'deposit' | 'full' | 'balance', method: PayMethod = 'mercadopago'): Promise<{ url: string } | { error: string }> {
   if (!linkPayable(b)) return { error: 'Esta reserva ya no se puede pagar por este link.' }
   const opt = paymentOptions(b).choices.find((c) => c.kind === kind) ?? paymentOptions(b).choices[0]
   if (!opt) return { error: 'Esta reserva ya está pagada.' }
+  if (method === 'paypal') return startPayPalPayment(b, opt)
 
   const db = supabaseAdmin()
   const { data: row, error } = await db
@@ -94,22 +117,104 @@ export async function startLinkPayment(b: BookingWithCabin, kind: 'deposit' | 'f
   }
 }
 
-/** Order pagada de un link (abono, total o saldo): suma el pago y confirma la reserva si estaba apartada. */
+/** PayPal: crea la fila del pago y la order en dólares (monto en pesos + recargo, al dólar del día). */
+async function startPayPalPayment(b: BookingWithCabin, opt: { kind: string; amount: number; label: string }): Promise<{ url: string } | { error: string }> {
+  const offer = await paypalOffer()
+  if (!offer) return { error: 'El pago con PayPal no está disponible en este momento. Puedes pagar con Mercado Pago.' }
+  const left = b.status === 'pending' && b.expires_at ? Math.floor((Date.parse(b.expires_at) - Date.now()) / 60000) : 60
+  if (left < 5) return { error: 'El plazo para pagar esta reserva ya terminó. Escríbenos y la reactivamos.' }
+
+  const usd = usdWithSurcharge(opt.amount, offer.surcharge, offer.rate)
+  const db = supabaseAdmin()
+  const { data: row, error } = await db
+    .from('payments')
+    .insert({ booking_id: b.id, amount: opt.amount, kind: opt.kind, method: 'paypal', status: 'pending', currency: 'USD', amount_foreign: usd, fx_rate: offer.rate, surcharge_percent: offer.surcharge })
+    .select('id')
+    .single()
+  if (error || !row) {
+    console.error('startPayPalPayment', error?.message)
+    return { error: 'No pudimos iniciar el pago con PayPal. Intenta con Mercado Pago.' }
+  }
+  const back = `${env.siteUrl()}/api/paypal/vuelta?p=${row.id}`
+  try {
+    const order = await createPayPalOrder({
+      usd,
+      description: `${b.cabins?.name ?? 'Cabaña'} · ${b.code} · ${opt.label}`,
+      customId: b.id,
+      invoiceId: row.id,
+      returnUrl: back,
+      cancelUrl: `${back}&cancelado=1`,
+    })
+    await db.from('payments').update({ paypal_order_id: order.id }).eq('id', row.id)
+    return { url: order.approveUrl }
+  } catch (e) {
+    console.error('startPayPalPayment', e)
+    await db.from('payments').update({ status: 'failed', note: String(e instanceof Error ? e.message : e).slice(0, 300) }).eq('id', row.id)
+    return { error: 'PayPal no respondió. Intenta de nuevo en un momento o paga con Mercado Pago.' }
+  }
+}
+
+/**
+ * Revisa un pago de PayPal: si el huésped ya lo aprobó, lo cobra y lo suma a la reserva.
+ * Idempotente (regreso del huésped, la página de la reserva y el cron pueden llamarlo).
+ */
+export async function finishPayPalPayment(payId: string): Promise<{ status: 'paid' | 'pending' | 'unpaid'; bookingId: string | null }> {
+  const db = supabaseAdmin()
+  const { data } = await db.from('payments').select('*').eq('id', payId).maybeSingle()
+  const pay = data as Payment | null
+  if (!pay) return { status: 'unpaid', bookingId: null }
+  if (pay.status === 'paid') return { status: 'paid', bookingId: pay.booking_id }
+  if (!pay.paypal_order_id || pay.status === 'failed') return { status: 'unpaid', bookingId: pay.booking_id }
+
+  let order = await getPayPalOrder(pay.paypal_order_id)
+  if (order.status === 'APPROVED') order = await capturePayPalOrder(order.id)
+  const cap = orderCapture(order)
+  if (order.status !== 'COMPLETED' || !cap) return { status: 'unpaid', bookingId: pay.booking_id }
+  if (cap.status === 'PENDING') {
+    await db.from('payments').update({ paypal_capture_id: cap.id, note: 'PayPal está revisando el pago' }).eq('id', pay.id)
+    return { status: 'pending', bookingId: pay.booking_id }
+  }
+  if (cap.status !== 'COMPLETED') return { status: 'unpaid', bookingId: pay.booking_id }
+
+  const usd = Number(cap.amount?.value ?? 0)
+  const expected = Number(pay.amount_foreign ?? 0)
+  const ok = cap.amount?.currency_code === 'USD' && usd + 0.01 >= expected
+  await applyPayment(pay, {
+    paid: pay.amount,
+    method: 'paypal',
+    set: { paypal_capture_id: cap.id, note: `USD ${usdValue(usd)}${pay.surcharge_percent ? ` (recargo ${pay.surcharge_percent}% incluido)` : ''}` },
+    alert: ok ? null : `Pago por PayPal de USD ${usdValue(usd)} (se esperaban USD ${usdValue(expected)}): revisar.`,
+  })
+  return { status: 'paid', bookingId: pay.booking_id }
+}
+
+/** Order pagada de un link de Mercado Pago (abono, total o saldo). */
 export async function applyLinkOrder(order: MPOrder, pay: Payment): Promise<Booking | null> {
+  if (!orderIsPaid(order) || pay.status === 'paid') {
+    const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', pay.booking_id).maybeSingle()
+    return data as BookingWithCabin | null
+  }
+  return applyPayment(pay, {
+    paid: Math.round(Number(order.total_paid_amount ?? order.total_amount)),
+    method: 'mercadopago',
+    set: { mp_payment_id: order.transactions?.payments?.[0]?.id ?? order.id },
+    alert: order.currency && order.currency !== 'CLP' ? `Pago por link en ${order.currency}: revisar.` : null,
+  })
+}
+
+/** Pago recibido (abono, total o saldo): lo suma y confirma la reserva si estaba apartada. */
+async function applyPayment(pay: Payment, r: { paid: number; method: PayMethod; set: Record<string, unknown>; alert: string | null }): Promise<Booking | null> {
   const db = supabaseAdmin()
   const load = async () => {
     const { data } = await db.from('bookings').select('*, cabins(name, slug)').eq('id', pay.booking_id).maybeSingle()
     return data as BookingWithCabin | null
   }
-  if (!orderIsPaid(order)) return load()
-  if (pay.status === 'paid') return load()
-
-  const paid = Math.round(Number(order.total_paid_amount ?? order.total_amount))
-  const paymentId = order.transactions?.payments?.[0]?.id ?? order.id
+  const paid = r.paid
+  const via = METHOD_NAME[r.method]
   // Marcamos el pago una sola vez (webhook y regreso del huésped pueden llegar juntos).
   const { data: claimed } = await db
     .from('payments')
-    .update({ status: 'paid', amount: paid, mp_payment_id: paymentId, paid_at: new Date().toISOString() })
+    .update({ status: 'paid', amount: paid, paid_at: new Date().toISOString(), ...r.set })
     .eq('id', pay.id)
     .neq('status', 'paid')
     .select('id')
@@ -123,21 +228,19 @@ export async function applyLinkOrder(order: MPOrder, pay: Payment): Promise<Book
   const who = `${b.guest_first_name} ${b.guest_last_name === '-' ? '' : b.guest_last_name}`.trim()
   const what = pay.kind === 'deposit' ? 'el abono' : pay.kind === 'balance' ? 'el saldo' : 'el total'
 
-  if (order.currency && order.currency !== 'CLP') {
-    await db.from('bookings').update({ admin_alert: `Pago por link en ${order.currency}: revisar.` }).eq('id', b.id)
-  }
+  if (r.alert) await db.from('bookings').update({ admin_alert: r.alert }).eq('id', b.id)
 
   if (b.status !== 'confirmed') {
     // Estaba apartada esperando el pago: ahora queda confirmada.
     const { data: up, error } = await db
       .from('bookings')
-      .update({ status: 'confirmed', amount_paid: amountPaid, payment_method: 'mercadopago', paid_at: new Date().toISOString(), expires_at: null })
+      .update({ status: 'confirmed', amount_paid: amountPaid, payment_method: r.method, paid_at: new Date().toISOString(), expires_at: null })
       .eq('id', b.id)
       .in('status', ['pending', 'expired', 'cancelled'])
       .select('*')
       .maybeSingle()
     if (error) {
-      const alert = `Pagó ${what} (${formatCLP(paid)}) por Mercado Pago, pero las fechas ya están ocupadas: contactar al huésped y reembolsar.`
+      const alert = `Pagó ${what} (${formatCLP(paid)}) por ${via}, pero las fechas ya están ocupadas: contactar al huésped y reembolsar.`
       await db.from('bookings').update({ amount_paid: amountPaid, admin_alert: alert }).eq('id', b.id)
       await sendOwnerAlert(`URGENTE: ${b.code} pagó sin fechas disponibles`, alert, b).catch(() => null)
       return load()
@@ -146,7 +249,7 @@ export async function applyLinkOrder(order: MPOrder, pay: Payment): Promise<Book
       await sendBookingConfirmed(up as Booking, cabinName).catch((e) => console.error(e))
       await sendOwnerAlert(
         `${who} pagó ${what}: reserva ${b.code} confirmada`,
-        `${who} pagó ${formatCLP(paid)} por Mercado Pago (${what}) y su reserva en ${cabinName} quedó confirmada.${due > 0 ? ` Saldo por cobrar: ${formatCLP(due)}.` : ' Está pagada completa.'}`,
+        `${who} pagó ${formatCLP(paid)} por ${via} (${what}) y su reserva en ${cabinName} quedó confirmada.${due > 0 ? ` Saldo por cobrar: ${formatCLP(due)}.` : ' Está pagada completa.'}`,
         up as Booking,
       ).catch(() => null)
     }
@@ -154,13 +257,13 @@ export async function applyLinkOrder(order: MPOrder, pay: Payment): Promise<Book
   }
 
   // Ya estaba confirmada: es el saldo (o una parte).
-  await db.from('bookings').update({ amount_paid: amountPaid, payment_method: 'mercadopago', paid_at: new Date().toISOString() }).eq('id', b.id)
+  await db.from('bookings').update({ amount_paid: amountPaid, payment_method: r.method, paid_at: new Date().toISOString() }).eq('id', b.id)
   const fresh = await load()
   if (fresh) {
     await sendPaymentReceived(fresh, paid).catch((e) => console.error(e))
     await sendOwnerAlert(
       `${who} pagó ${what} de ${b.code}`,
-      `${who} pagó ${formatCLP(paid)} por Mercado Pago.${due > 0 ? ` Todavía queda un saldo de ${formatCLP(due)}.` : ' La reserva quedó pagada completa.'}`,
+      `${who} pagó ${formatCLP(paid)} por ${via}.${due > 0 ? ` Todavía queda un saldo de ${formatCLP(due)}.` : ' La reserva quedó pagada completa.'}`,
       fresh,
     ).catch(() => null)
   }
@@ -176,37 +279,67 @@ export async function logManualPayment(bookingId: string, delta: number, method:
     .then(({ error }: { error: { message: string } | null }) => error && console.error('logManualPayment', error.message))
 }
 
-type MPSource = { orderId: string; paymentId: string; refundable: number; payRowId?: string; refunded: number }
+type RefundSource = { provider: PayMethod; orderId: string; paymentId: string; refundable: number; payRowId?: string; refunded: number; usdPerClp?: number }
 
-/** De dónde se puede devolver plata por Mercado Pago (lo más reciente primero). */
-async function mpSources(b: Booking): Promise<MPSource[]> {
-  const rows = (await listPayments(b.id)).filter((p) => p.status === 'paid' && p.method === 'mercadopago' && p.mp_order_id && p.amount > 0)
-  const out: MPSource[] = rows
-    .map((p) => ({ orderId: p.mp_order_id!, paymentId: p.mp_payment_id ?? p.mp_order_id!, refundable: p.amount - p.refunded, payRowId: p.id, refunded: p.refunded }))
+/** De dónde se puede devolver plata automáticamente (Mercado Pago o PayPal; lo más reciente primero). */
+async function refundSources(b: Booking): Promise<RefundSource[]> {
+  const rows = (await listPayments(b.id)).filter((p) => p.status === 'paid' && p.amount > 0)
+  const mp = rows.filter((p) => p.method === 'mercadopago' && p.mp_order_id)
+  const out: RefundSource[] = rows
+    .filter((p) => (p.method === 'mercadopago' && p.mp_order_id) || (p.method === 'paypal' && p.paypal_capture_id && Number(p.amount_foreign) > 0))
+    .map((p): RefundSource =>
+      p.method === 'paypal'
+        ? {
+            provider: 'paypal',
+            orderId: p.paypal_order_id ?? '',
+            paymentId: p.paypal_capture_id!,
+            refundable: p.amount - p.refunded,
+            payRowId: p.id,
+            refunded: p.refunded,
+            // El recargo de PayPal no se devuelve: solo los dólares que corresponden a los pesos.
+            usdPerClp: Number(p.amount_foreign) / (1 + (Number(p.surcharge_percent) || 0) / 100) / p.amount,
+          }
+        : { provider: 'mercadopago', orderId: p.mp_order_id!, paymentId: p.mp_payment_id ?? p.mp_order_id!, refundable: p.amount - p.refunded, payRowId: p.id, refunded: p.refunded },
+    )
     .reverse()
   // Pago web original (antes de existir la tabla de pagos, o el checkout normal del sitio).
-  if (b.mp_order_id && b.mp_payment_id && b.payment_method && !rows.some((p) => p.mp_order_id === b.mp_order_id)) {
+  if (b.mp_order_id && b.mp_payment_id && b.payment_method && !mp.some((p) => p.mp_order_id === b.mp_order_id)) {
     const fromRows = rows.reduce((n, p) => n + p.amount, 0)
     const legacy = Math.max(0, b.amount_paid - fromRows)
-    if (legacy > 0) out.push({ orderId: b.mp_order_id, paymentId: b.mp_payment_id, refundable: legacy, refunded: 0 })
+    if (legacy > 0) out.push({ provider: 'mercadopago', orderId: b.mp_order_id, paymentId: b.mp_payment_id, refundable: legacy, refunded: 0 })
   }
   return out.filter((s) => s.refundable > 0)
 }
 
-/** Cuánto de lo pagado se puede devolver automáticamente por Mercado Pago. */
+/** Cuánto de lo pagado se puede devolver automáticamente (Mercado Pago + PayPal). */
 export async function mpRefundable(b: Booking) {
-  return (await mpSources(b)).reduce((n, s) => n + s.refundable, 0)
+  return (await refundSources(b)).reduce((n, s) => n + s.refundable, 0)
 }
 
-/** Devuelve `amount` por Mercado Pago repartido entre los pagos de la reserva. Lanza error si falla. */
+/** Devuelve `amount` (pesos) repartido entre los pagos de la reserva. Lanza error si falla. */
 export async function refundBooking(b: Booking, amount: number, key: string) {
   let left = Math.round(amount)
-  for (const s of await mpSources(b)) {
+  for (const s of await refundSources(b)) {
     if (left <= 0) break
     const part = Math.min(left, s.refundable)
-    await refundOrder(s.orderId, { paymentId: s.paymentId, amount: part, key: `${key}-${s.orderId}`.slice(0, 64) })
+    if (s.provider === 'paypal') await refundPayPalCapture(s.paymentId, Math.floor(part * (s.usdPerClp ?? 0) * 100) / 100, `${key}-${s.payRowId}`)
+    else await refundOrder(s.orderId, { paymentId: s.paymentId, amount: part, key: `${key}-${s.orderId}`.slice(0, 64) })
     if (s.payRowId) await supabaseAdmin().from('payments').update({ refunded: s.refunded + part }).eq('id', s.payRowId)
     left -= part
   }
-  if (left > 0) throw new Error(`Faltó devolver ${left} (no hay pagos de Mercado Pago suficientes)`)
+  if (left > 0) throw new Error(`Faltó devolver ${left} (no hay pagos suficientes para devolver automáticamente)`)
+}
+
+/** Pagos de PayPal que quedaron a medias (el huésped aprobó pero no volvió al sitio): los cobra. */
+export async function reconcilePayPal() {
+  if (!paypalConfigured()) return 0
+  const since = new Date(Date.now() - 6 * 3600_000).toISOString()
+  const { data, error } = await supabaseAdmin().from('payments').select('id').eq('method', 'paypal').eq('status', 'pending').not('paypal_order_id', 'is', null).gte('created_at', since).limit(20)
+  if (error) return 0
+  let n = 0
+  for (const row of data ?? []) {
+    const r = await finishPayPalPayment(row.id).catch((e) => (console.error('reconcilePayPal', e), null))
+    if (r?.status === 'paid') n++
+  }
+  return n
 }

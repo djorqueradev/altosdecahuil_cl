@@ -6,6 +6,7 @@ import { saveCabinAction, saveSettingsAction } from '../../actions'
 import { Flash } from '../../_components/flash'
 import { Card, PageHeader, cls } from '../../_components/ui'
 import { PushToggle } from '../../_components/push-toggle'
+import { paypalConfigured } from '@/lib/paypal'
 import { PhoneCalendar } from '../../_components/phone-calendar'
 
 export const dynamic = 'force-dynamic'
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: 'Configuración' }
 export default async function SettingsPage(props: PageProps<'/admin/configuracion'>) {
   const sp = await props.searchParams
   const [s, cabins] = await Promise.all([getSettings(), getAllCabinsAdmin()])
+  const paypalReady = paypalConfigured()
 
   return (
     <>
@@ -67,6 +69,23 @@ export default async function SettingsPage(props: PageProps<'/admin/configuracio
               <input name="payment_link_hours" type="number" min={1} max={168} defaultValue={s.payment_link_hours} className={cls.input} />
               <span className="text-xs font-normal text-muted">Tiempo que se guardan las fechas de una reserva creada con link de pago.</span>
             </label>
+            <div className="flex flex-col gap-3 rounded-xl border border-cream/10 p-4 md:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">PayPal (en dólares)</p>
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${paypalReady ? 'bg-[#1F3A2A] text-[#9FD8B0]' : 'bg-surface-2 text-muted'}`}>
+                  {paypalReady ? 'Cuenta conectada' : 'Faltan las credenciales en Vercel'}
+                </span>
+              </div>
+              <label className="flex items-start gap-3 text-sm">
+                <input type="checkbox" name="paypal_enabled" defaultChecked={s.paypal_enabled} className="mt-0.5 h-5 w-5 shrink-0 accent-amber" />
+                <span>Ofrecer PayPal al pagar (web y link de pago), además de Mercado Pago.</span>
+              </label>
+              <label className={cls.label}>
+                Recargo para el huésped (%)
+                <input name="paypal_surcharge_percent" type="number" min={0} max={30} defaultValue={s.paypal_surcharge_percent} className={`${cls.input} max-w-[160px]`} />
+                <span className="text-xs font-normal text-muted">Cubre la comisión de PayPal (~5,4% + USD 0,30) y la conversión a pesos (~3,5%). Se cobra en dólares al valor del día y no se devuelve si cancela.</span>
+              </label>
+            </div>
             <label className={`${cls.label} md:col-span-2`}>
               Normas de la casa (opcional)
               <textarea name="house_rules" rows={3} defaultValue={s.house_rules} placeholder="Ej: No se permiten fiestas. Silencio desde las 23:00." className={cls.textarea} />

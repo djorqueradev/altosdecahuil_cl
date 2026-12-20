@@ -25,6 +25,10 @@ export type Settings = {
   deposit_percent: number
   /** Horas que se guardan las fechas esperando el pago del link. */
   payment_link_hours: number
+  /** Ofrecer PayPal (en dólares) además de Mercado Pago. Requiere las credenciales en Vercel. */
+  paypal_enabled: boolean
+  /** Recargo que paga el huésped al elegir PayPal (comisión + conversión). */
+  paypal_surcharge_percent: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -48,6 +52,8 @@ export const DEFAULT_SETTINGS: Settings = {
   email_abandoned: true,
   deposit_percent: 50,
   payment_link_hours: 24,
+  paypal_enabled: false,
+  paypal_surcharge_percent: 10,
 }
 
 /** Configuración del negocio editable desde el panel (una sola fila). */

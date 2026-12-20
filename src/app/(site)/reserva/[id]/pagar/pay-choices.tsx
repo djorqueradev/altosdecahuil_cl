@@ -2,22 +2,31 @@
 
 import { useState } from 'react'
 import { useFormStatus } from 'react-dom'
+import { PayMethodPicker, formatUSD, paypalUsd, type PayMethod, type PayPalOffer } from '@/components/pay-method-picker'
 import { formatCLP } from '@/lib/money'
 
 type Choice = { kind: string; amount: number; title: string; hint: string }
 
-function Submit({ amount }: { amount: number }) {
+function Submit({ amount, method, paypal }: { amount: number; method: PayMethod; paypal?: PayPalOffer | null }) {
   const { pending } = useFormStatus()
+  const viaPayPal = method === 'paypal' && paypal
   return (
-    <button type="submit" disabled={pending} className="fx-btn flex min-h-[56px] w-full items-center justify-center rounded-full bg-amber text-[17px] font-bold text-amber-ink disabled:opacity-70">
-      {pending ? 'Abriendo Mercado Pago…' : `Pagar ${formatCLP(amount)} con Mercado Pago`}
+    <button type="submit" disabled={pending} className="fx-btn flex min-h-[56px] w-full items-center justify-center rounded-full bg-amber px-4 text-center text-[17px] font-bold text-amber-ink disabled:opacity-70">
+      {pending
+        ? viaPayPal
+          ? 'Abriendo PayPal…'
+          : 'Abriendo Mercado Pago…'
+        : viaPayPal
+          ? `Pagar ${formatUSD(paypalUsd(amount, paypal))} con PayPal`
+          : `Pagar ${formatCLP(amount)} con Mercado Pago`}
     </button>
   )
 }
 
-/** Opciones de pago (abono o total) como tarjetas grandes; con una sola opción, solo el botón. */
-export function PayChoices({ choices, beforeSubmit }: { total: number; choices: Choice[]; beforeSubmit?: React.ReactNode }) {
+/** Opciones de pago (abono o total) como tarjetas grandes; con una sola opción, solo el botón. Si hay PayPal, también el medio de pago. */
+export function PayChoices({ choices, beforeSubmit, paypal }: { total: number; choices: Choice[]; beforeSubmit?: React.ReactNode; paypal?: PayPalOffer | null }) {
   const [kind, setKind] = useState(choices[0]?.kind ?? 'full')
+  const [method, setMethod] = useState<PayMethod>('mercadopago')
   const current = choices.find((c) => c.kind === kind) ?? choices[0]
   return (
     <>
@@ -47,8 +56,9 @@ export function PayChoices({ choices, beforeSubmit }: { total: number; choices: 
           </div>
         </>
       )}
+      {paypal ? <PayMethodPicker value={method} onChange={setMethod} amount={current?.amount ?? 0} paypal={paypal} /> : <input type="hidden" name="method" value="mercadopago" />}
       {beforeSubmit}
-      <Submit amount={current?.amount ?? 0} />
+      <Submit amount={current?.amount ?? 0} method={method} paypal={paypal} />
     </>
   )
 }
