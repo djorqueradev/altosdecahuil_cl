@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GuestPicker } from '@/components/guest-picker'
 import { MercadoPagoLogo } from '@/components/mercadopago-logo'
 import { PayMethodPicker, formatUSD, paypalUsd, type PayMethod, type PayPalOffer } from '@/components/pay-method-picker'
@@ -25,12 +25,18 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const router = useRouter()
+  // Aviso al salir: a dónde quería ir ('__back' = botón atrás del navegador).
+  const [leaveTo, setLeaveTo] = useState<string | null>(null)
+  const [leaving, setLeaving] = useState(false)
+  const guard = useRef(true) // se apaga mientras lo mandamos a pagar
+  const dirty = useRef(false) // escribió algo en el formulario
 
   // Si vuelve desde Mercado Pago con "atrás", el navegador muestra esta página tal como quedó
   // ("Conectando…"). La dejamos lista para reintentar y soltamos las fechas del intento sin pagar.
   useEffect(() => {
     const check = async () => {
       setLoading(false)
+      guard.current = true
       let pending: string | null = null
       try { pending = sessionStorage.getItem(PENDING_KEY) } catch {}
       if (!pending) return
@@ -86,15 +92,74 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'No pudimos crear la reserva.')
       try { sessionStorage.setItem(PENDING_KEY, data.bookingId) } catch {}
+      guard.current = false // va a Mercado Pago / PayPal: sin aviso
       window.location.href = data.checkoutUrl
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ocurrió un error. Inténtalo de nuevo.')
       setLoading(false)
+      guard.current = true
     }
   }
 
+  // ---- Aviso antes de salir de la reserva ----
+  useEffect(() => {
+    // Botón "atrás" (o deslizar atrás en el celular): dejamos una entrada extra en el historial para
+    // poder preguntar antes de irse.
+    if (!history.state?.__acGuard) history.pushState({ ...history.state, __acGuard: true }, '', location.href)
+    const onPop = (e: PopStateEvent) => {
+      if (!guard.current || e.state?.__acGuard || location.pathname !== '/reservar') return
+      history.pushState({ ...history.state, __acGuard: true }, '', location.href)
+      setLeaveTo('__back')
+    }
+    // Links de la página (logo, "Volver a las fechas"…)
+    const onClick = (e: MouseEvent) => {
+      if (!guard.current || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return
+      const url = new URL(a.href, location.href)
+      if (url.origin !== location.origin || url.pathname === '/reservar') return
+      e.preventDefault()
+      e.stopPropagation()
+      setLeaveTo(url.pathname + url.search + url.hash)
+    }
+    // Recargar o cerrar la pestaña con datos escritos: el aviso propio del navegador.
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (!guard.current || !dirty.current) return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('popstate', onPop)
+    document.addEventListener('click', onClick, true)
+    window.addEventListener('beforeunload', onUnload)
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      document.removeEventListener('click', onClick, true)
+      window.removeEventListener('beforeunload', onUnload)
+    }
+  }, [])
+
+  async function confirmLeave() {
+    if (!leaveTo) return
+    setLeaving(true)
+    // Si quedaron fechas apartadas de un intento de pago, las soltamos.
+    let pending: string | null = null
+    try { pending = sessionStorage.getItem(PENDING_KEY) } catch {}
+    if (pending) {
+      try { sessionStorage.removeItem(PENDING_KEY) } catch {}
+      const r = await fetch(`/api/bookings/${pending}/release`, { method: 'POST', keepalive: true }).then((x) => x.json()).catch(() => null)
+      if (r?.confirmed || r?.pending) {
+        guard.current = false
+        router.replace(`/reserva/${pending}`)
+        return
+      }
+    }
+    guard.current = false
+    if (leaveTo === '__back') history.go(-2)
+    else router.push(leaveTo)
+  }
+
   return (
-    <form onSubmit={onSubmit} aria-label="Datos del huésped y pago" className="flex flex-col gap-10">
+    <form onSubmit={onSubmit} onChange={() => (dirty.current = true)} aria-label="Datos del huésped y pago" className="flex flex-col gap-10">
       {notice && (
         <p role="status" className="rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-[15px] text-amber-light">{notice}</p>
       )}
@@ -182,6 +247,48 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
           {!viaPayPal && <MercadoPagoLogo />}
         </div>
       </fieldset>
+
+      {leaveTo && (
+        <div
+          role="presentation"
+          onClick={() => !leaving && setLeaveTo(null)}
+          onKeyDown={(e) => e.key === 'Escape' && !leaving && setLeaveTo(null)}
+          className="fixed inset-0 z-[100] flex items-end justify-center bg-black/65 p-4 backdrop-blur-sm sm:items-center"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="leave-title"
+            aria-describedby="leave-desc"
+            onClick={(e) => e.stopPropagation()}
+            className="fx-up w-full max-w-[440px] rounded-[20px] border border-cream/12 bg-surface p-6 shadow-2xl"
+          >
+            <h2 id="leave-title" className="font-display text-[28px] font-medium leading-tight">¿Quieres salir de tu reserva?</h2>
+            <p id="leave-desc" className="mt-3 text-[15px] leading-relaxed text-sub">
+              Todavía no está pagada. Si sales, se pierden los datos que escribiste y las fechas quedan libres para otros huéspedes.
+            </p>
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                autoFocus
+                disabled={leaving}
+                onClick={() => setLeaveTo(null)}
+                className="fx-btn flex min-h-[52px] items-center justify-center rounded-full bg-amber text-[16px] font-bold text-amber-ink"
+              >
+                Seguir con mi reserva
+              </button>
+              <button
+                type="button"
+                disabled={leaving}
+                onClick={confirmLeave}
+                className="flex min-h-[48px] items-center justify-center rounded-full border border-cream/20 text-[15px] font-semibold text-cream transition-colors hover:border-cream/40 disabled:opacity-60"
+              >
+                {leaving ? 'Saliendo…' : 'Sí, salir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   )
 }

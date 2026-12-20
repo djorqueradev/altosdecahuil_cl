@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { processOrder } from '@/lib/confirm'
 import { getOrder } from '@/lib/mercadopago'
+import { finishPayPalPayment } from '@/lib/payments'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
 // El huésped volvió desde Mercado Pago sin pagar (botón "atrás"): liberamos sus fechas al tiro.
@@ -24,6 +25,13 @@ export async function POST(_req: Request, ctx: RouteContext<'/api/bookings/[id]/
         !!order.transactions?.payments?.some((p) => ['processing', 'pending', 'in_process', 'action_required'].includes(p.status))
       if (inFlight) return NextResponse.json({ pending: true })
     }
+  }
+  // ¿Pagó con PayPal? (si la base aún no tiene las columnas de PayPal, no hay nada que revisar)
+  const { data: pp } = await db.from('payments').select('id').eq('booking_id', id).eq('method', 'paypal').eq('status', 'pending').not('paypal_order_id', 'is', null)
+  for (const row of pp ?? []) {
+    const r = await finishPayPalPayment(row.id).catch(() => null)
+    if (r?.status === 'paid') return NextResponse.json({ confirmed: true })
+    if (r?.status === 'pending') return NextResponse.json({ pending: true })
   }
   const now = new Date().toISOString()
   await db.from('bookings').update({ expires_at: now }).eq('id', id).eq('status', 'pending')
