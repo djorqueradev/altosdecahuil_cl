@@ -7,7 +7,7 @@ import { cancelQuote, deadlineText, LONG_STAY, nightsText, noRefundReason } from
 import { addDays, formatDateFull, formatDateShort, todayInChile } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { getSettings, whatsappHref } from '@/lib/settings'
-import { mpRefundable } from '@/lib/payments'
+import { mpRefundable, refundVia } from '@/lib/payments'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
 import { cancelByGuestAction, requestDateChangeAction } from './actions'
@@ -38,6 +38,7 @@ export default async function ManageBookingPage(props: PageProps<'/reserva/[id]/
   const s = await getSettings()
   const q = cancelQuote(b, s.check_in_from)
   const autoRefund = q.ok && q.refund > 0 && (await mpRefundable(b)) >= q.refund
+  const via = autoRefund ? await refundVia(b) : ''
   const wa = whatsappHref(s, `Hola, tengo una consulta sobre mi reserva ${b.code}`)
   const ok = typeof sp.ok === 'string' ? sp.ok : null
   const error = typeof sp.error === 'string' ? (ERRORS[sp.error] ?? decodeURIComponent(sp.error)) : null
@@ -135,7 +136,7 @@ export default async function ManageBookingPage(props: PageProps<'/reserva/[id]/
                 )}
                 {q.refund > 0 && (
                   <p className="mt-3 text-[13px] text-muted">
-                    {autoRefund ? 'El reembolso se hace solo a tu medio de pago en Mercado Pago (puede tardar hasta 10 días hábiles en verse).' : 'Te contactamos para coordinar la devolución.'}
+                    {autoRefund ? via === 'PayPal' ? 'El reembolso se hace solo a tu cuenta PayPal, en dólares y sin el recargo de PayPal (puede tardar unos días en verse).' : `El reembolso se hace solo a tu medio de pago en ${via} (puede tardar hasta 10 días hábiles en verse).` : 'Te contactamos para coordinar la devolución.'}
                   </p>
                 )}
               </div>

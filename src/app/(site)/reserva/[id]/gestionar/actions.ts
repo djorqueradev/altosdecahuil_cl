@@ -5,7 +5,7 @@ import { cancelQuote, nightsText, noRefundReason } from '@/lib/cancellation'
 import { getBusyRanges, getQuote } from '@/lib/data'
 import { formatDateShort, isISODate, todayInChile } from '@/lib/dates'
 import { sendBookingCancelled, sendOwnerAlert } from '@/lib/email'
-import { mpRefundable, refundBooking } from '@/lib/payments'
+import { mpRefundable, refundBooking, refundVia } from '@/lib/payments'
 import { formatCLP } from '@/lib/money'
 import { getSettings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -33,6 +33,7 @@ export async function cancelByGuestAction(id: string) {
   if (!q0.ok) return
   // Automático solo si lo que hay que devolver se pagó por Mercado Pago (puede ser abono + saldo).
   const q = { ...q0, automatic: q0.refund > 0 && (await mpRefundable(b!)) >= q0.refund }
+  const via = await refundVia(b!)
 
   const db = supabaseAdmin()
   const { data: claimed } = await db
@@ -56,10 +57,10 @@ export async function cancelByGuestAction(id: string) {
     }
   }
 
-  const how = q.refund === 0 ? 'sin reembolso' : q.automatic && refundOk ? `reembolso ${formatCLP(q.refund)} por Mercado Pago` : `reembolso pendiente ${formatCLP(q.refund)}`
+  const how = q.refund === 0 ? 'sin reembolso' : q.automatic && refundOk ? `reembolso ${formatCLP(q.refund)} por ${via}` : `reembolso pendiente ${formatCLP(q.refund)}${refundError ? ` — ${refundError}` : ''}`
   const alert =
     q.refund > 0 && (!q.automatic || !refundOk)
-      ? `Cancelada por el huésped: devolver ${formatCLP(q.refund)} a mano${refundError ? ' (Mercado Pago no aceptó el reembolso automático)' : ''}.`
+      ? `Cancelada por el huésped: devolver ${formatCLP(q.refund)} a mano${refundError ? ` (${refundError})` : ''}.`
       : null
   await db
     .from('bookings')
@@ -67,15 +68,15 @@ export async function cancelByGuestAction(id: string) {
     .eq('id', b!.id)
 
   const automatic = q.automatic && refundOk
-  await sendBookingCancelled(b!.id, { refund: q.refund, charged: Math.min(q.charged, b!.amount_paid), automatic, reason: q.refund > 0 && q.charged === 0 ? undefined : noRefundReason(b!.nights, q.phase) }).catch((e) => console.error(e))
+  await sendBookingCancelled(b!.id, { refund: q.refund, charged: Math.min(q.charged, b!.amount_paid), automatic, via, reason: q.refund > 0 && q.charged === 0 ? undefined : noRefundReason(b!.nights, q.phase) }).catch((e) => console.error(e))
   await sendOwnerAlert(
     `${b!.guest_first_name} canceló la reserva ${b!.code}`,
     `${b!.guest_first_name} ${b!.guest_last_name} canceló desde la web su reserva en ${b!.cabins?.name ?? 'la cabaña'} (${formatDateShort(b!.check_in)} – ${formatDateShort(b!.check_out)}). Las fechas ya quedaron libres en la web, Airbnb y Booking. ${
       q.refund === 0
         ? 'No corresponde reembolso.'
         : automatic
-          ? `Se devolvieron ${formatCLP(q.refund)} automáticamente por Mercado Pago${q.charged > 0 ? ` y se cobraron ${formatCLP(q.charged)}` : ''}.`
-          : `Hay que devolverle ${formatCLP(q.refund)} a mano${refundError ? ': Mercado Pago no aceptó el reembolso automático' : ''}.`
+          ? `Se devolvieron ${formatCLP(q.refund)} automáticamente por ${via}${q.charged > 0 ? ` y se cobraron ${formatCLP(q.charged)}` : ''}.`
+          : `Hay que devolverle ${formatCLP(q.refund)} a mano${refundError ? ` — ${via} no aceptó la devolución automática (${refundError})` : ''}.`
     }`,
     b!,
   ).catch((e) => console.error(e))

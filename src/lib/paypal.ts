@@ -128,11 +128,30 @@ export function orderCapture(order: PayPalOrder): PayPalCapture | null {
   return order.purchase_units?.[0]?.payments?.captures?.[0] ?? null
 }
 
-/** Devuelve parte de un pago (en dólares). */
+const REFUND_ISSUES: Record<string, string> = {
+  INSUFFICIENT_FUNDS: 'no hay saldo suficiente en PayPal para devolver',
+  REFUND_FAILED_INSUFFICIENT_FUNDS: 'no hay saldo suficiente en PayPal para devolver',
+  TRANSACTION_REFUSED: 'PayPal rechazó la devolución',
+  REFUND_TIME_LIMIT_EXCEEDED: 'pasó el plazo de PayPal para devolver este pago',
+  CAPTURE_FULLY_REFUNDED: 'el pago ya estaba devuelto completo',
+  REFUND_AMOUNT_EXCEEDED: 'el monto supera lo que queda por devolver',
+  PERMISSION_DENIED: 'la app de PayPal no tiene permiso para devolver pagos',
+  NOT_AUTHORIZED: 'la app de PayPal no tiene permiso para devolver pagos',
+}
+
+/** Devuelve parte de un pago (en dólares). Si PayPal lo rechaza, el error explica por qué. */
 export async function refundPayPalCapture(captureId: string, usd: number, key: string) {
-  return pp<{ id: string; status: string }>(`/v2/payments/captures/${encodeURIComponent(captureId)}/refund`, {
-    method: 'POST',
-    requestId: key.slice(0, 100),
-    body: JSON.stringify({ amount: { currency_code: 'USD', value: usdValue(usd) }, note_to_payer: 'Devolución de tu reserva en Altos de Cahuil' }),
-  })
+  try {
+    return await pp<{ id: string; status: string }>(`/v2/payments/captures/${encodeURIComponent(captureId)}/refund`, {
+      method: 'POST',
+      requestId: key.slice(0, 100),
+      body: JSON.stringify({ amount: { currency_code: 'USD', value: usdValue(usd) }, note_to_payer: 'Devolución de tu reserva en Altos de Cahuil' }),
+    })
+  } catch (e) {
+    if (e instanceof PayPalError) {
+      const why = REFUND_ISSUES[e.issue] ?? `PayPal respondió ${e.status} ${e.issue || ''}`.trim()
+      throw new Error(`PayPal: ${why} (USD ${usdValue(usd)})`)
+    }
+    throw e
+  }
 }

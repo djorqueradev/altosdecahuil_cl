@@ -318,6 +318,12 @@ async function refundSources(b: Booking): Promise<RefundSource[]> {
   return out.filter((s) => s.refundable > 0)
 }
 
+/** Por dónde se devolvería: "Mercado Pago", "PayPal" o ambos. */
+export async function refundVia(b: Booking) {
+  const p = new Set((await refundSources(b)).map((s) => METHOD_NAME[s.provider]))
+  return [...p].join(' y ') || 'Mercado Pago'
+}
+
 /** Cuánto de lo pagado se puede devolver automáticamente (Mercado Pago + PayPal). */
 export async function mpRefundable(b: Booking) {
   return (await refundSources(b)).reduce((n, s) => n + s.refundable, 0)
