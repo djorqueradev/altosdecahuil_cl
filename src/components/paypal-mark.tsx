@@ -37,11 +37,12 @@ function loadSdk(clientId: string): Promise<PayPalSdk> {
 }
 
 export function PayPalMark({ clientId, lazy = false, className = '' }: { clientId: string; lazy?: boolean; className?: string }) {
-  const box = useRef<HTMLSpanElement>(null)
+  const wrap = useRef<HTMLSpanElement>(null) // lo visible: se usa para saber cuándo entra en pantalla
+  const box = useRef<HTMLSpanElement>(null) // donde PayPal dibuja su marca (oculto hasta que está lista)
   const [state, setState] = useState<'loading' | 'ok' | 'fallback'>('loading')
 
   useEffect(() => {
-    const el = box.current
+    const el = wrap.current
     if (!el || !clientId) return
     let alive = true
     const draw = () =>
@@ -79,7 +80,7 @@ export function PayPalMark({ clientId, lazy = false, className = '' }: { clientI
   }, [clientId, lazy])
 
   return (
-    <span className={`inline-flex min-h-[30px] items-center ${className}`}>
+    <span ref={wrap} className={`inline-flex min-h-[30px] items-center ${className}`}>
       <span className="sr-only">PayPal</span>
       <span ref={box} aria-hidden="true" className={state === 'ok' ? 'inline-flex' : 'hidden'} />
       {state !== 'ok' && (
