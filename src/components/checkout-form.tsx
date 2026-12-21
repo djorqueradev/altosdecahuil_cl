@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { GuestPicker } from '@/components/guest-picker'
 import { MercadoPagoLogo } from '@/components/mercadopago-logo'
-import { PayMethodPicker, formatUSD, paypalUsd, type PayMethod, type PayPalOffer } from '@/components/pay-method-picker'
+import { PAY_METHOD_EVENT, PayMethodPicker, formatUSD, paypalUsd, type PayMethod, type PayPalOffer } from '@/components/pay-method-picker'
 import { MIN_AGE, partyGuests, type Party } from '@/lib/guests'
 import { formatCLP } from '@/lib/money'
 
@@ -21,6 +21,10 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
   const [party, setParty] = useState<Party>(initialParty)
   const [method, setMethod] = useState<PayMethod>('mercadopago')
   const viaPayPal = method === 'paypal' && !!paypal
+  // El resumen de la derecha muestra el total en dólares si elige PayPal
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(PAY_METHOD_EVENT, { detail: viaPayPal ? 'paypal' : 'mercadopago' }))
+  }, [viaPayPal])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)

@@ -43,7 +43,10 @@ export function PayChoices({ choices, beforeSubmit, paypal }: { total: number; c
                 <span className="block text-[16px] font-bold">{c.title}</span>
                 <span className="mt-0.5 block text-[14px] leading-snug text-sub">{c.hint}</span>
               </span>
-              <span className="text-[18px] font-bold tabular-nums">{formatCLP(c.amount)}</span>
+              <span className="text-right">
+                <span className="block text-[18px] font-bold tabular-nums">{method === 'paypal' && paypal ? formatUSD(paypalUsd(c.amount, paypal)) : formatCLP(c.amount)}</span>
+                {method === 'paypal' && paypal && <span className="block text-[12px] text-muted">{formatCLP(c.amount)} + {paypal.surcharge}%</span>}
+              </span>
             </label>
           ))}
         </fieldset>
@@ -52,7 +55,10 @@ export function PayChoices({ choices, beforeSubmit, paypal }: { total: number; c
           <input type="hidden" name="kind" value={current?.kind} />
           <div className="flex items-center justify-between gap-4 rounded-[14px] bg-ink p-4">
             <span><span className="block text-[16px] font-bold">{current?.title}</span><span className="mt-0.5 block text-[14px] text-sub">{current?.hint}</span></span>
-            <span className="text-[20px] font-bold tabular-nums">{formatCLP(current?.amount ?? 0)}</span>
+            <span className="text-right">
+              <span className="block text-[20px] font-bold tabular-nums">{method === 'paypal' && paypal ? formatUSD(paypalUsd(current?.amount ?? 0, paypal)) : formatCLP(current?.amount ?? 0)}</span>
+              {method === 'paypal' && paypal && <span className="block text-[12px] text-muted">{formatCLP(current?.amount ?? 0)} + {paypal.surcharge}%</span>}
+            </span>
           </div>
         </>
       )}

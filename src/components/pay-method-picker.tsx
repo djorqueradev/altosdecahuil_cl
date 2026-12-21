@@ -6,6 +6,8 @@ import { formatCLP } from '@/lib/money'
 
 export type PayPalOffer = { surcharge: number; rate: number; clientId: string }
 export type PayMethod = 'mercadopago' | 'paypal'
+/** Evento de ventana para que otras partes de la página (p. ej. el resumen) sepan qué medio eligió. */
+export const PAY_METHOD_EVENT = 'ac:paymethod'
 
 /** Dólares que se cobran por PayPal (mismo cálculo que el servidor). */
 export function paypalUsd(clp: number, o: PayPalOffer) {
