@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { IconChevronLeft, IconChevronRight, IconLock } from '@/components/icons'
 import { MercadoPagoLogo } from '@/components/mercadopago-logo'
+import { PayPalMark } from '@/components/paypal-mark'
 import {
   addDays,
   addMonths,
@@ -48,6 +49,8 @@ type Props = {
   after?: React.ReactNode
   /** Horarios para explicar las noches: llegada desde / salida hasta. */
   times?: { checkIn: string; checkOut: string }
+  /** Client ID público de PayPal si está activo (para mostrar su marca oficial junto a Mercado Pago). */
+  paypalClientId?: string | null
 }
 
 const WEEKDAYS = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do']
@@ -58,7 +61,7 @@ function rangeFree(from: string, to: string, busy: Range[]) {
   return true
 }
 
-export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], initialCheckIn, initialCheckOut, initialParty, initialCount, before, after, times = { checkIn: '14:00', checkOut: '12:00' } }: Props) {
+export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], initialCheckIn, initialCheckOut, initialParty, initialCount, before, after, times = { checkIn: '14:00', checkOut: '12:00' }, paypalClientId }: Props) {
   const auto = !!busySets
   const sets = busySets ?? [busy]
   const canBoth = auto && sets.length >= 2
@@ -398,7 +401,15 @@ export function BookingWidget({ cabin, today, busy = [], busySets, rates = [], i
             <IconLock size={18} className="shrink-0 text-amber" />
             Precio directo, sin comisión de plataformas.
           </p>
-          <MercadoPagoLogo />
+          <span className="flex items-center gap-3">
+            <MercadoPagoLogo />
+            {paypalClientId && (
+              <>
+                <span aria-hidden="true" className="h-8 w-px bg-line" />
+                <PayPalMark clientId={paypalClientId} lazy className="ml-2" />
+              </>
+            )}
+          </span>
         </div>
       </aside>
     </div>

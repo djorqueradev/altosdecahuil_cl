@@ -12,6 +12,7 @@ import { addMonths, isISODate, todayInChile } from '@/lib/dates'
 import { MAX_PETS_PER_CABIN, partyFromParams } from '@/lib/guests'
 import { getSettings, orConsult } from '@/lib/settings'
 import { checkInText } from '@/lib/settings-format'
+import { paypalClientId } from '@/lib/payments'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,10 +29,11 @@ export default async function CabinPage(props: PageProps<'/cabanas/[slug]'>) {
   if (!cabin) notFound()
 
   const today = todayInChile()
-  const [busy, rates, settings] = await Promise.all([
+  const [busy, rates, settings, ppClient] = await Promise.all([
     getBusyRanges(cabin.id, today, addMonths(today, 13)),
     getRates({ cabinId: cabin.id, from: today }),
     getSettings(),
+    paypalClientId().catch(() => null),
   ])
   const llegada = typeof sp.llegada === 'string' && isISODate(sp.llegada) ? sp.llegada : undefined
   const salida = typeof sp.salida === 'string' && isISODate(sp.salida) ? sp.salida : undefined
@@ -73,6 +75,7 @@ export default async function CabinPage(props: PageProps<'/cabanas/[slug]'>) {
         <div className="mt-16">
           <BookingWidget
             times={{ checkIn: settings.check_in_from || '14:00', checkOut: settings.check_out_until || '12:00' }}
+            paypalClientId={ppClient}
             rates={rates}
             cabin={{
               id: cabin.id,
