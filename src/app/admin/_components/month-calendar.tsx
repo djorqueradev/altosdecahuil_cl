@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { IconBroom, IconCalendar, IconChevronLeft, IconChevronRight, IconClose, IconList } from '@/components/icons'
 import { addDays, addMonths, diffDays, formatDate, formatDateShort, formatMonth, startOfMonth, weekdayMondayFirst } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { nightPrice, type Rate } from '@/lib/pricing'
-import { openDatesAction } from '../actions'
+import { nightPrice, rateFor, type Rate } from '@/lib/pricing'
+import { openDatesAction, setNightPriceAction } from '../actions'
 import { useAdmin } from './admin-provider'
 import { chileNowMinutes, cleaningMarks, type Cleaning } from './cleaning'
 import { KIND_BAR, KIND_LABEL, paymentState, type AdminBooking, type CabinLite, type CalItem, type ItemKind } from './model'
@@ -58,6 +58,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
     return `${n} ${n === 1 ? 'noche' : 'noches'}`
   }
   const [sel, setSel] = useState<Sel | null>(null)
+  const [priceOpen, setPriceOpen] = useState(false)
   const [hidden, setHiddenState] = useState<ItemKind[]>([])
   const [mode, setModeState] = useState<Mode>('mes')
   const router = useRouter()
@@ -333,7 +334,8 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                       {week.map((d, i) => {
                         const selected = sel && sel.cabinId === c.id && d >= selFirst! && d <= selLast!
                         const occupied = laneItems.some((it) => it.kind !== 'pending' && d >= it.start && d < it.end)
-                        const price = single && !occupied ? nightPrice(c, d, rates) : 0
+                        const price = !occupied ? nightPrice(c, d, rates) : 0
+                        const fromCal = price > 0 && rateFor(c.id, d, rates)?.source === 'calendario'
                         const past = d < today
                         return (
                           <button
@@ -346,8 +348,12 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                             className={`relative border-r border-cream/[0.04] transition-colors last:border-r-0 ${past ? 'cursor-default bg-black/[0.12]' : 'hover:bg-cream/[0.05]'} ${d === today ? 'bg-amber/[0.05]' : i >= 5 && !past ? 'bg-cream/[0.025]' : ''} ${selected ? '!bg-amber/20 ring-1 ring-inset ring-amber/60' : ''} ${inMonth(d) ? '' : 'opacity-50'}`}
                             style={{ gridColumn: `${2 * i + 1} / span 2`, gridRow: '1 / -1' }}
                           >
-                            {single && price > 0 && !past && (
-                              <span className="absolute bottom-1.5 right-1.5 text-[10px] font-medium tabular-nums text-muted/80 md:right-2 md:text-[11px]">{formatCLP(price)}</span>
+                            {price > 0 && !past && (
+                              <span
+                                className={`absolute bottom-1 right-1.5 text-[10px] tabular-nums md:right-2 md:text-[11px] ${single ? 'md:bottom-1.5' : 'hidden md:block'} ${fromCal ? 'font-bold text-amber' : 'font-medium text-muted/80'}`}
+                              >
+                                {formatCLP(price)}
+                              </span>
                             )}
                           </button>
                         )
@@ -491,6 +497,9 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
             <span className="flex items-center gap-1.5"><span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2A241E] text-sub ring-1 ring-cream/25"><IconBroom size={12} strokeWidth={2} /></span>Salida programada</span>
           </div>
           <p className="leading-relaxed text-muted">
+            El precio de cada noche libre aparece abajo a la derecha; en <b className="font-semibold text-amber">ámbar</b> los que pusiste desde el calendario (ganan sobre las temporadas de Tarifas). Para cambiarlo, selecciona las noches y toca «Precio».
+          </p>
+          <p className="leading-relaxed text-muted">
             Cada casilla es una noche: una reserva del 12 al 15 ocupa el 12, 13 y 14 (llega desde las {times.checkIn}, sale el 15 hasta las {times.checkOut}). Toca un día para empezar a seleccionar noches y luego el último día: podrás crear una reserva, bloquear o abrir fechas cerradas. Toca una barra para ver el detalle. Para cambiar de mes desliza el dedo a los lados o usa las flechas ← → del teclado.
           </p>
         </div>
@@ -508,6 +517,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
               </p>
             </div>
             <button type="button" onClick={() => { openNewBooking({ cabinId: sel.cabinId, checkIn: selFirst, checkOut: addDays(selLast!, 1) }); setSel(null) }} className={cls.btnSm}>Nueva reserva</button>
+            <button type="button" onClick={() => setPriceOpen(true)} className={cls.ghostSm}>Precio</button>
             <button type="button" onClick={() => { openBlock({ cabinId: sel.cabinId, firstNight: selFirst, lastNight: selLast }); setSel(null) }} className={cls.ghostSm}>Bloquear</button>
             {selClosed && (
               <button
@@ -526,6 +536,110 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
           </div>
         </div>
       )}
+
+      {priceOpen && sel && selCabin && (
+        <PriceDialog
+          cabin={selCabin}
+          others={cabins.filter((c) => c.id !== selCabin.id)}
+          first={selFirst!}
+          last={selLast!}
+          rates={rates}
+          onClose={(saved) => {
+            setPriceOpen(false)
+            if (saved) setSel(null)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Cambiar el precio por noche de las noches seleccionadas (gana sobre las temporadas). */
+function PriceDialog({ cabin, others, first, last, rates, onClose }: { cabin: CabinLite; others: CabinLite[]; first: string; last: string; rates: Rate[]; onClose: (saved: boolean) => void }) {
+  const { run } = useAdmin()
+  const nights: string[] = []
+  for (let d = first; d <= last; d = addDays(d, 1)) nights.push(d)
+  const prices = nights.map((d) => nightPrice(cabin, d, rates))
+  const min = Math.min(...prices)
+  const max = Math.max(...prices)
+  const sources = new Set(nights.map((d) => rateFor(cabin.id, d, rates)?.label ?? 'Precio base'))
+  const hasCal = nights.some((d) => rateFor(cabin.id, d, rates)?.source === 'calendario')
+  const [value, setValue] = useState(min === max ? String(min) : '')
+  const [alsoOthers, setAlsoOthers] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const n = nights.length
+  const price = Number(value.replace(/\D/g, ''))
+  const ids = [cabin.id, ...(alsoOthers ? others.map((c) => c.id) : [])]
+
+  async function save(p: number | null) {
+    setBusy(true)
+    const r = await run(() => setNightPriceAction(ids, first, last, p))
+    setBusy(false)
+    if (r.ok) onClose(true)
+  }
+
+  return (
+    <div role="presentation" onClick={() => !busy && onClose(false)} className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="price-title"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === 'Escape' && !busy && onClose(false)}
+        className="w-full max-w-[420px] rounded-2xl border border-cream/10 bg-[#1B1714] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:pb-5"
+      >
+        <h2 id="price-title" className="text-lg font-semibold">Precio por noche</h2>
+        <p className="mt-1 text-sm text-sub">
+          {cabin.name} · {formatDateShort(first)}
+          {n > 1 ? ` → ${formatDateShort(last)}` : ''} · {n} {n === 1 ? 'noche' : 'noches'}
+        </p>
+        <p className="mt-1 text-xs text-muted">
+          Ahora: {min === max ? formatCLP(min) : `entre ${formatCLP(min)} y ${formatCLP(max)}`} ({[...sources].join(', ')})
+        </p>
+
+        <form
+          className="mt-4 flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (price >= 1000) save(price)
+          }}
+        >
+          <label className={cls.label}>
+            Nuevo precio por noche
+            <span className="relative">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">$</span>
+              <input
+                autoFocus
+                inputMode="numeric"
+                value={value ? Number(value.replace(/\D/g, '') || 0).toLocaleString('es-CL') : ''}
+                onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))}
+                placeholder="85.000"
+                className={`${cls.input} pl-7 text-lg font-semibold tabular-nums`}
+              />
+            </span>
+          </label>
+          {others.length > 0 && (
+            <label className="flex items-center gap-2.5 text-sm text-sub">
+              <input type="checkbox" checked={alsoOthers} onChange={(e) => setAlsoOthers(e.target.checked)} className="h-[18px] w-[18px] accent-amber" />
+              Aplicar también a {others.map((c) => c.name).join(' y ')}
+            </label>
+          )}
+          <p className="text-xs leading-relaxed text-muted">Se usa en la web y al crear reservas; gana sobre las temporadas de Tarifas. No cambia reservas ya hechas.</p>
+          <div className="mt-1 flex flex-wrap gap-2">
+            <button type="submit" disabled={busy || price < 1000} className={`${cls.btnSm} disabled:opacity-50`}>
+              {busy ? 'Guardando…' : n > 1 ? `Guardar ${n} noches` : 'Guardar'}
+            </button>
+            {hasCal && (
+              <button type="button" disabled={busy} onClick={() => save(null)} className={cls.ghostSm}>
+                Volver al precio de temporada
+              </button>
+            )}
+            <button type="button" disabled={busy} onClick={() => onClose(false)} className={`${cls.ghostSm} ml-auto`}>
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   )
 }

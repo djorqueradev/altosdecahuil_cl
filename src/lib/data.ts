@@ -57,7 +57,7 @@ export async function isRangeFree(cabinId: string, checkIn: string, checkOut: st
 export async function getRates(opts: { cabinId?: string; from?: string } = {}): Promise<Rate[]> {
   let q = supabaseAdmin()
     .from('rates')
-    .select('id, cabin_id, label, start_date, end_date, price_per_night, min_nights')
+    .select('*') // incluye `source` si ya existe la columna
     .order('start_date')
   if (opts.from) q = q.gt('end_date', opts.from)
   if (opts.cabinId) q = q.or(`cabin_id.eq.${opts.cabinId},cabin_id.is.null`)

@@ -1,5 +1,6 @@
 // Precio por noche según temporadas. Misma regla que la función SQL public.night_price:
-// gana la temporada específica de la cabaña sobre la general; entre iguales, la que empieza más tarde.
+// gana el precio puesto en el calendario; después la temporada específica de la cabaña sobre la general;
+// entre iguales, la que empieza más tarde.
 import { addDays, diffDays } from '@/lib/dates'
 
 export type Rate = {
@@ -10,6 +11,8 @@ export type Rate = {
   end_date: string // exclusivo
   price_per_night: number
   min_nights: number | null
+  /** 'calendario' = precio puesto noche a noche desde el calendario del panel (gana sobre las temporadas). */
+  source?: string | null
 }
 
 export type PriceBase = { id: string; price_per_night: number; cleaning_fee: number; min_nights: number }
@@ -17,6 +20,9 @@ export type PriceBase = { id: string; price_per_night: number; cleaning_fee: num
 export function rateFor(cabinId: string, date: string, rates: Rate[]): Rate | null {
   const hits = rates.filter((r) => (r.cabin_id === cabinId || r.cabin_id === null) && date >= r.start_date && date < r.end_date)
   hits.sort((a, b) => {
+    const ca = a.source === 'calendario'
+    const cb = b.source === 'calendario'
+    if (ca !== cb) return ca ? -1 : 1
     if ((a.cabin_id === null) !== (b.cabin_id === null)) return a.cabin_id === null ? 1 : -1
     return a.start_date < b.start_date ? 1 : -1
   })

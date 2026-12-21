@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { requireAdmin } from '@/lib/admin-auth'
 import { getBusyRanges, getQuote } from '@/lib/data'
 import { addDays, diffDays, formatDateShort, isISODate } from '@/lib/dates'
+import { formatCLP } from '@/lib/money'
 import { isEmail, resendConfirmation, sendBookingCancelled, sendBookingConfirmed, sendEmail, sendPaymentLink } from '@/lib/email'
 import { renderTemplate, TEMPLATES, type TemplateId } from '@/lib/emails/templates'
 import { env } from '@/lib/env'
@@ -688,4 +689,46 @@ export async function resolveAllErrorsAction(): Promise<ActionResult> {
   const { error } = await supabaseAdmin().from('error_log').update({ resolved_at: new Date().toISOString(), resolved_by: 'panel' }).is('resolved_at', null)
   if (error) return fail(error.message)
   return done('Todos marcados como revisados.')
+}
+
+/* ---------------- Precios desde el calendario ---------------- */
+
+/**
+ * Pone (o quita, con price = null) el precio por noche de las noches first..last (incluidas) en una o más cabañas.
+ * Se guarda como tarifa de origen "calendario", que gana sobre cualquier temporada. Si ya había precios
+ * de calendario en parte de esas noches, se recortan para no superponerse.
+ */
+export async function setNightPriceAction(cabinIds: string[], first: string, last: string, price: number | null): Promise<ActionResult> {
+  await requireAdmin()
+  if (!cabinIds.length || !/^\d{4}-\d{2}-\d{2}$/.test(first) || !/^\d{4}-\d{2}-\d{2}$/.test(last) || last < first) return fail('Fechas inválidas.')
+  if (price !== null && (!Number.isFinite(price) || price < 1000 || price > 10_000_000)) return fail('Escribe un precio por noche válido (en pesos).')
+  const end = addDays(last, 1)
+  const db = supabaseAdmin()
+  for (const cabinId of cabinIds) {
+    const { data: olds, error } = await db
+      .from('rates')
+      .select('id, start_date, end_date, price_per_night, label')
+      .eq('cabin_id', cabinId)
+      .eq('source', 'calendario')
+      .lt('start_date', end)
+      .gt('end_date', first)
+    if (error) return fail(/source/.test(error.message) ? 'Falta correr el SQL de «precios en el calendario» en Supabase.' : error.message)
+    // Recorta lo que ya había: queda lo de antes de `first` y lo de después de `last`.
+    const keep = (olds ?? []).flatMap((r) => [
+      ...(r.start_date < first ? [{ start_date: r.start_date, end_date: first }] : []),
+      ...(r.end_date > end ? [{ start_date: end, end_date: r.end_date }] : []),
+    ].map((x) => ({ ...x, cabin_id: cabinId, label: r.label, price_per_night: r.price_per_night, source: 'calendario' })))
+    if (olds?.length) {
+      const { error: delErr } = await db.from('rates').delete().in('id', olds.map((r) => r.id))
+      if (delErr) return fail(delErr.message)
+    }
+    const rows = [...keep, ...(price !== null ? [{ cabin_id: cabinId, label: 'Precio del calendario', start_date: first, end_date: end, price_per_night: Math.round(price), source: 'calendario' }] : [])]
+    if (rows.length) {
+      const { error: insErr } = await db.from('rates').insert(rows)
+      if (insErr) return fail(insErr.message)
+    }
+  }
+  revalidatePath('/', 'layout')
+  const n = diffDays(first, end)
+  return done(price !== null ? `Precio ${formatCLP(price)} por noche en ${n} ${n === 1 ? 'noche' : 'noches'}.` : `Volvió al precio de temporada en ${n} ${n === 1 ? 'noche' : 'noches'}.`)
 }

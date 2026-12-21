@@ -16,7 +16,9 @@ const money = (n: number) => (n ? formatCLP(n).replace('$', '').trim() : '')
 export default async function RatesPage(props: PageProps<'/admin/tarifas'>) {
   const sp = await props.searchParams
   const today = todayInChile()
-  const [cabins, rates] = await Promise.all([getAllCabinsAdmin(), getRates({ from: addDays(today, -1) })])
+  const [cabins, allRates] = await Promise.all([getAllCabinsAdmin(), getRates({ from: addDays(today, -1) })])
+  const rates = allRates.filter((r) => r.source !== 'calendario')
+  const calendarPrices = allRates.filter((r) => r.source === 'calendario')
   const cabinName = Object.fromEntries(cabins.map((c) => [c.id, c.name]))
 
   return (
@@ -87,6 +89,29 @@ export default async function RatesPage(props: PageProps<'/admin/tarifas'>) {
           </ul>
         ) : (
           <div className="border-y border-cream/[0.05]"><Empty>Aún no hay temporadas. Mientras tanto se usa el precio base.</Empty></div>
+        )}
+
+        {calendarPrices.length > 0 && (
+          <div className="border-b border-cream/[0.05] px-5 py-4">
+            <h3 className="text-sm font-semibold">Precios puestos desde el calendario</h3>
+            <p className="mt-1 text-xs text-muted">Ganan sobre las temporadas. Se cambian o quitan desde Calendario (selecciona las noches → «Precio»), o aquí.</p>
+            <ul className="mt-3 flex flex-col gap-2">
+              {calendarPrices.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-ink px-3.5 py-2.5 text-sm">
+                  <span className="min-w-[150px] flex-1">
+                    {formatDateShort(r.start_date)}
+                    {addDays(r.end_date, -1) !== r.start_date ? ` → ${formatDateShort(addDays(r.end_date, -1))}` : ''}
+                    <span className="text-muted"> · {r.cabin_id ? cabinName[r.cabin_id] : 'Ambas cabañas'}</span>
+                  </span>
+                  <span className="font-semibold tabular-nums text-amber">{formatCLP(r.price_per_night)} <span className="text-xs font-normal text-muted">/ noche</span></span>
+                  <form action={deleteRateAction}>
+                    <input type="hidden" name="id" value={r.id} />
+                    <button type="submit" className={cls.ghostSm}>Quitar</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         <form action={createRateAction} className="flex flex-col gap-4 p-5">
