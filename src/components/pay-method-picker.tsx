@@ -22,29 +22,28 @@ export function PayMethodPicker({ value, onChange, amount, paypal }: { value: Pa
     <fieldset className="flex flex-col gap-3">
       <legend className="mb-1 text-[12px] font-semibold uppercase tracking-[3px] text-amber">¿Cómo quieres pagar?</legend>
       <label className={card(value === 'mercadopago')}>
-        <input type="radio" name="method" value="mercadopago" checked={value === 'mercadopago'} onChange={() => onChange('mercadopago')} className="mt-1 h-5 w-5 shrink-0 accent-amber" />
+        <input type="radio" name="method" value="mercadopago" checked={value === 'mercadopago'} onChange={() => onChange('mercadopago')} className="mt-2.5 h-5 w-5 shrink-0 accent-amber" />
         <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center justify-between gap-x-3">
-            <span className="text-[16px] font-bold">Mercado Pago</span>
+          <span className="flex min-h-10 flex-wrap items-center justify-between gap-x-3">
+            {/* El archivo del logo ya trae su área de protección: no lo recortamos, solo lo alineamos. */}
+            <MercadoPagoLogo className="-my-3 -ml-2" />
             <span className="text-[17px] font-bold tabular-nums">{formatCLP(amount)}</span>
           </span>
-          <span className="mt-0.5 block text-[14px] leading-snug text-sub">En pesos chilenos: tarjetas de crédito, débito o saldo en Mercado Pago.</span>
-          <MercadoPagoLogo className="-mb-2 -ml-3 mt-1" />
+          <span className="mt-1 block text-[14px] leading-snug text-sub">En pesos chilenos: tarjetas de crédito, débito o saldo en Mercado Pago.</span>
         </span>
       </label>
       <label className={card(value === 'paypal')}>
-        <input type="radio" name="method" value="paypal" checked={value === 'paypal'} onChange={() => onChange('paypal')} className="mt-1 h-5 w-5 shrink-0 accent-amber" />
+        <input type="radio" name="method" value="paypal" checked={value === 'paypal'} onChange={() => onChange('paypal')} className="mt-2.5 h-5 w-5 shrink-0 accent-amber" />
         <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center justify-between gap-x-3">
-            <span className="text-[16px] font-bold">PayPal</span>
+          <span className="flex min-h-10 flex-wrap items-center justify-between gap-x-3">
+            <PayPalMark clientId={paypal.clientId} />
             <span className="text-[17px] font-bold tabular-nums">{formatUSD(usd)}</span>
           </span>
-          <span className="mt-0.5 block text-[14px] leading-snug text-sub">
-            En dólares, ideal para tarjetas o cuentas del extranjero.
-            {paypal.surcharge > 0 && <> Incluye un recargo de {paypal.surcharge}% por la comisión de PayPal, que no es reembolsable.</>}
+          <span className="mt-1 block text-[14px] leading-snug text-sub">
+            En dólares, para tarjetas o cuentas del extranjero.
+            {paypal.surcharge > 0 && <> Incluye {paypal.surcharge}% de recargo por la comisión de PayPal (no reembolsable).</>}
           </span>
-          <span className="mt-1 block text-[12px] text-muted">Dólar de hoy: {formatCLP(Math.round(paypal.rate))}. Equivale a {formatCLP(amount)}{paypal.surcharge > 0 ? ` + ${paypal.surcharge}%` : ''}.</span>
-          <PayPalMark clientId={paypal.clientId} className="mt-2.5" />
+          <span className="mt-1 block text-[12px] text-muted">Dólar de hoy {formatCLP(Math.round(paypal.rate))} · equivale a {formatCLP(amount)}{paypal.surcharge > 0 ? ` + ${paypal.surcharge}%` : ''}</span>
         </span>
       </label>
     </fieldset>

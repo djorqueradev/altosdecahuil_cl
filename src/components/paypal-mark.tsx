@@ -80,7 +80,7 @@ export function PayPalMark({ clientId, lazy = false, className = '' }: { clientI
   }, [clientId, lazy])
 
   return (
-    <span ref={wrap} className={`inline-flex min-h-[30px] items-center ${className}`}>
+    <span ref={wrap} className={`inline-flex min-h-8 min-w-[78px] items-center ${className}`}>
       <span className="sr-only">PayPal</span>
       <span ref={box} aria-hidden="true" className={state === 'ok' ? 'inline-flex' : 'hidden'} />
       {state !== 'ok' && (

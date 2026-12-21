@@ -40,10 +40,18 @@ export async function SiteFooter() {
             </a>
           ))}
         </div>
-        <div className="flex basis-full flex-wrap items-center justify-end gap-x-1 gap-y-2 border-t border-line pt-4">
+        <div className="flex basis-full flex-col items-center gap-1 border-t border-line pt-4 sm:flex-row sm:justify-end sm:gap-4">
           <span className="text-xs uppercase tracking-[2px] text-muted/80">Pagos seguros con</span>
-          <MercadoPagoLogo />
-          {ppClient && <PayPalMark clientId={ppClient} lazy className="ml-3" />}
+          {/* Los logos van juntos (nunca se separan en dos líneas); el de Mercado Pago ya trae su área de protección. */}
+          <span className="flex items-center gap-3">
+            <MercadoPagoLogo />
+            {ppClient && (
+              <>
+                <span aria-hidden="true" className="h-8 w-px bg-line" />
+                <PayPalMark clientId={ppClient} lazy className="ml-2" />
+              </>
+            )}
+          </span>
         </div>
       </div>
     </footer>
