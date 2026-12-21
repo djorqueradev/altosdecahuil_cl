@@ -125,7 +125,7 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
             {deadline && <p className="text-[14px] text-amber-light">Guardamos tus fechas hasta el {deadline}.</p>}
             <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] text-muted">
               <span>{paypal ? 'Pagas en el sitio seguro de Mercado Pago o PayPal.' : 'Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.'}</span>
-              <MercadoPagoLogo />
+              {!paypal && <MercadoPagoLogo />}
             </div>
           </form>
         )}

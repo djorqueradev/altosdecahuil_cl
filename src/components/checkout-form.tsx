@@ -242,10 +242,7 @@ export function CheckoutForm({ cabinSlug, checkIn, checkOut, initialParty, maxPe
               ? 'Conectando con Mercado Pago…'
               : `Pagar ${formatCLP(total)} con Mercado Pago`}
         </button>
-        <div className="flex flex-wrap items-center justify-center gap-x-1 text-center text-[13px] text-muted">
-          <span>Serás redirigido a {viaPayPal ? 'PayPal' : 'Mercado Pago'} para completar el pago de forma segura.</span>
-          {!viaPayPal && <MercadoPagoLogo />}
-        </div>
+        <p className="text-center text-[13px] text-muted">Serás redirigido a {viaPayPal ? 'PayPal' : 'Mercado Pago'} para completar el pago de forma segura.</p>
       </fieldset>
 
       {leaveTo && (
