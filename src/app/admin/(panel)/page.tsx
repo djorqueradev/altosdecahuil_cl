@@ -15,6 +15,8 @@ import { chileNowMinutes, cleaningMarks, pendingByCabin } from '../_components/c
 import { MarkCleanButton } from '../_components/mark-clean-button'
 import { loadCleanings, loadOccupancy, nightsBreakdown, toAdminBooking } from '../_lib/queries'
 import type { Booking } from '@/lib/types'
+import { getNotices, loadTvRecharges } from '@/lib/notices'
+import { TvCard } from '../_components/tv-card'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Hoy' }
@@ -24,6 +26,7 @@ function who(it: CalItem, bookings: Record<string, AdminBooking>) {
     const b = bookings[it.bookingId]
     return { name: `${b.guest_first_name} ${b.guest_last_name !== '-' ? b.guest_last_name : ''}`.trim(), booking: b }
   }
+  if (it.kind === 'offline') return { name: it.label, booking: undefined }
   if (it.kind === 'block') return { name: `Bloqueo: ${it.label}`, booking: undefined }
   if (it.kind === 'closed') return { name: it.label, booking: undefined }
   if (it.channel === 'hospitable') return { name: it.label, booking: undefined }
@@ -68,6 +71,8 @@ export default async function TodayPage() {
     .map(toAdminBooking)
     .filter((b) => b.amount_paid < b.total)
   const waiting = bookings.filter((b) => b.status === 'pending')
+  const offlineToCollect = items.filter((i) => i.kind === 'offline' && i.end >= today && i.guest && i.guest.paid < i.guest.total)
+  const collectCount = toCollect.length + offlineToCollect.length
 
   // Indicadores del mes
   const monthItems = items.filter((i) => i.start < monthEnd && i.end > month)
@@ -78,12 +83,13 @@ export default async function TodayPage() {
   const revenue = rev.reduce((s, r) => s + r.total, 0)
   const ownNights = rev.reduce((s, r) => s + r.nights, 0)
   const adr = ownNights ? Math.round(revenue / ownNights) : 0
-  const directShare = nb.sold ? Math.round((((nb.byKind.direct ?? 0) + (nb.byKind.manual ?? 0)) / nb.sold) * 100) : 0
+  const directShare = nb.sold ? Math.round((((nb.byKind.direct ?? 0) + (nb.byKind.manual ?? 0) + (nb.byKind.offline ?? 0)) / nb.sold) * 100) : 0
 
   const feeds = feedsRes.data ?? []
   const toBlock = await pendingChannelBlocks().catch(() => [])
   // Limpieza pendiente: se mira hacia atrás 60 días (una cabaña puede quedar sin uso un tiempo).
-  const [recent, cleanings, settings] = await Promise.all([loadOccupancy(addDays(today, -60), addDays(today, 2)), loadCleanings(), getSettings()])
+  const [recent, cleanings, settings, tv, notices] = await Promise.all([loadOccupancy(addDays(today, -60), addDays(today, 2)), loadCleanings(), getSettings(), loadTvRecharges(), getNotices().catch(() => [])])
+  const tvWarnings = Object.fromEntries(notices.filter((n) => n.type === 'tv' && n.tone !== 'info').map((n) => [n.key.split(':')[1], n.body]))
   const dirty = pendingByCabin(cleaningMarks(recent.items, cleanings, today, chileNowMinutes(), settings.check_in_from || '14:00'))
   const lastSync = feeds.map((f) => f.last_synced_at).filter(Boolean).sort().pop()
   const feedErrors = feeds.filter((f) => f.last_status && f.last_status !== 'ok').length
@@ -100,9 +106,11 @@ export default async function TodayPage() {
               {cabinName[it.cabinId]} · {tag}
               {w.booking?.arrival_window && tag === 'llega' ? ` · ${w.booking.arrival_window}` : ''}
               {w.booking ? ` · ${w.booking.guests} pers.` : ''}
+              {it.kind === 'offline' ? `${it.guest?.arrivalTime && tag === 'llega' ? ` · ${it.guest.arrivalTime}` : ''}${it.guest?.guests ? ` · ${it.guest.guests} pers.` : ''} · por fuera` : ''}
             </span>
           </span>
           {w.booking && w.booking.amount_paid < w.booking.total && <Badge tone="amber">Saldo {formatCLP(w.booking.total - w.booking.amount_paid)}</Badge>}
+          {it.kind === 'offline' && it.guest && it.guest.paid < it.guest.total && <Badge tone="amber">Saldo {formatCLP(it.guest.total - it.guest.paid)}</Badge>}
         </OpenDetail>
       </li>
     )
@@ -245,9 +253,23 @@ export default async function TodayPage() {
           )}
         </Card>
 
-        <Card title={`Por cobrar (${toCollect.length})`} pad={false}>
-          {toCollect.length ? (
+        <Card title={`Por cobrar (${collectCount})`} pad={false}>
+          {collectCount ? (
             <ul className="p-2">
+              {offlineToCollect.map((it) => (
+                <li key={it.key}>
+                  <OpenDetail item={it} cabinName={cabinName[it.cabinId]} className="flex items-center gap-3 rounded-xl px-3 py-2.5">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-semibold">{it.label}</span>
+                      <span className="block truncate text-xs text-muted">{cabinName[it.cabinId]} · llega {formatDate(it.start)} · por fuera</span>
+                    </span>
+                    <span className="text-right">
+                      <span className="block text-sm font-bold tabular-nums text-amber-light">{formatCLP(it.guest!.total - it.guest!.paid)}</span>
+                      <Badge tone={it.guest!.paid > 0 ? 'amber' : 'red'}>{it.guest!.paid > 0 ? 'Abono' : 'Sin pago'}</Badge>
+                    </span>
+                  </OpenDetail>
+                </li>
+              ))}
               {toCollect.slice(0, 8).map((b) => {
                 const p = paymentState(b)
                 return (
@@ -272,6 +294,15 @@ export default async function TodayPage() {
         </Card>
       </div>
 
+      <TvCard
+        cabins={cabins}
+        recharges={tv.rows}
+        today={today}
+        defaults={{ days: settings.tv_default_days ?? 5, amount: settings.tv_default_amount ?? 5000 }}
+        missing={tv.missing}
+        warnings={tvWarnings}
+      />
+
       <h2 className="mb-3 text-[15px] font-semibold">{formatMonth(month)} en números</h2>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Ocupación" value={`${occupancy}%`} hint={`${nb.sold} de ${capacity} noches`} tone="amber" />
@@ -283,12 +314,12 @@ export default async function TodayPage() {
         {nb.sold ? (
           <div className="flex flex-col gap-3">
             <div className="flex h-3 overflow-hidden rounded-full bg-surface-2">
-              {(['direct', 'manual', 'booking', 'airbnb'] as ItemKind[]).map((k) =>
+              {(['direct', 'manual', 'offline', 'booking', 'airbnb'] as ItemKind[]).map((k) =>
                 nb.byKind[k] ? <span key={k} className={KIND_BAR[k]} style={{ width: `${(nb.byKind[k] / nb.sold) * 100}%` }} /> : null,
               )}
             </div>
             <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-sub">
-              {(['direct', 'manual', 'booking', 'airbnb', 'block'] as ItemKind[]).map((k) => (
+              {(['direct', 'manual', 'offline', 'booking', 'airbnb', 'block'] as ItemKind[]).map((k) => (
                 <span key={k} className="flex items-center gap-2">
                   <span aria-hidden="true" className={`h-3 w-3 rounded ${KIND_BAR[k]}`} />
                   {KIND_LABEL[k]}: <strong className="text-cream">{nb.byKind[k] ?? 0}</strong>

@@ -99,7 +99,7 @@ export function AdminProvider({ cabins, times = { checkIn: '14:00', checkOut: '1
       <Drawer open={panel?.type === 'new'} onClose={close} title="Nueva reserva" subtitle="Teléfono, WhatsApp, transferencia… queda confirmada y bloquea las fechas en todos los canales.">
         {panel?.type === 'new' && <NewBookingForm prefill={panel.prefill} onDone={close} />}
       </Drawer>
-      <Drawer open={panel?.type === 'block'} onClose={close} title="Bloquear fechas" subtitle="Mantención, uso propio, etc. También se cierran en Booking y Airbnb." width={460}>
+      <Drawer open={panel?.type === 'block'} onClose={close} title="Bloquear fechas" subtitle="Reserva por WhatsApp, limpieza, mantención… También se cierran en Booking y Airbnb." width={460}>
         {panel?.type === 'block' && <BlockForm prefill={panel.prefill} onDone={close} />}
       </Drawer>
       {panel?.type === 'booking' && <BookingDetail booking={panel.booking} onClose={close} />}

@@ -3,10 +3,12 @@
 import { LogoMark } from '@/components/logo'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useState, type ReactNode } from 'react'
-import { IconAlert, IconBan, IconCalendar, IconList, IconLogout, IconSync, IconUsers } from '@/components/icons'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { IconAlert, IconBan, IconBell, IconCalendar, IconList, IconLogout, IconSync, IconUsers } from '@/components/icons'
 import { syncNowAction } from '../actions'
 import { AutoSync } from './auto-sync'
+import { BellButton, NoticesDrawer, useUnseen } from './notices'
+import type { Notice } from '@/lib/notices'
 import { useAdmin } from './admin-provider'
 
 function IconToday(p: { size?: number; className?: string }) {
@@ -31,6 +33,10 @@ function IconGear(p: { size?: number; className?: string }) {
   )
 }
 
+function IconBellSmall() {
+  return <IconBell size={18} />
+}
+
 const NAV = [
   { href: '/admin', label: 'Hoy', Icon: IconToday },
   { href: '/admin/calendario', label: 'Calendario', Icon: IconCalendar },
@@ -41,11 +47,44 @@ const NAV = [
   { href: '/admin/configuracion', label: 'Configuración', Icon: IconGear, short: 'Ajustes' },
 ]
 
-export function Shell({ email, signOut, errorCount = 0, children }: { email: string; signOut: () => Promise<void>; errorCount?: number; children: ReactNode }) {
+export function Shell({
+  email,
+  signOut,
+  errorCount = 0,
+  notices = [],
+  today,
+  noticeDays = 2,
+  children,
+}: {
+  email: string
+  signOut: () => Promise<void>
+  errorCount?: number
+  notices?: Notice[]
+  today: string
+  noticeDays?: number
+  children: ReactNode
+}) {
   const path = usePathname()
   const { openNewBooking, openBlock, run } = useAdmin()
   const [syncing, setSyncing] = useState(false)
   const isActive = (href: string) => (href === '/admin' ? path === '/admin' : path.startsWith(href))
+  const [noticesOpen, setNoticesOpen] = useState(false)
+  const { unseen, markSeen } = useUnseen(notices)
+  const openNotices = () => {
+    setNoticesOpen(true)
+    markSeen()
+  }
+  // Abrir los avisos al tocar una notificación agrupada (?avisos=1)
+  const autoOpened = useRef(false)
+  useEffect(() => {
+    if (autoOpened.current || new URLSearchParams(window.location.search).get('avisos') !== '1') return
+    const t = setTimeout(() => {
+      autoOpened.current = true
+      setNoticesOpen(true)
+      markSeen()
+    }, 0)
+    return () => clearTimeout(t)
+  }, [markSeen])
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-[#100E0C] text-cream md:flex">
@@ -78,6 +117,13 @@ export function Shell({ email, signOut, errorCount = 0, children }: { email: str
             Errores
             {errorCount > 0 && <span className="ml-auto rounded-full bg-[#C4523F] px-2 py-0.5 text-[11px] font-bold tabular-nums text-cream">{errorCount > 99 ? '99+' : errorCount}</span>}
           </Link>
+          <button type="button" onClick={openNotices} className="fx-side flex items-center gap-3 rounded-[10px] px-3 py-[10px] text-left text-sub">
+            <span className={unseen ? 'text-amber' : ''}><IconBellSmall /></span>
+            Avisos
+            {notices.length > 0 && (
+              <span className={`ml-auto rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${unseen ? 'bg-amber text-amber-ink' : 'bg-surface-2 text-muted'}`}>{unseen || notices.length}</span>
+            )}
+          </button>
         </nav>
         <div className="mt-auto flex flex-col gap-3 px-2.5 text-xs text-muted">
           <button
@@ -100,6 +146,7 @@ export function Shell({ email, signOut, errorCount = 0, children }: { email: str
       <header className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-cream/[0.06] bg-[#0B0A09] px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:hidden">
         <Link href="/admin" className="flex min-w-0 items-center gap-2.5 font-display text-[22px] font-semibold leading-none"><LogoMark size={34} bg="#0B0A09" compact className="shrink-0" /><span className="truncate">Altos de Cahuil</span></Link>
         <div className="flex shrink-0 items-center gap-2">
+          <BellButton count={unseen} onClick={openNotices} className={`fx-ghost flex h-10 w-10 items-center justify-center rounded-full border ${unseen ? 'border-amber/60 text-amber-light' : 'border-cream/15'}`} />
           {errorCount > 0 && (
             <Link href="/admin/errores" aria-label={`${errorCount} errores sin revisar`} className="relative flex h-10 w-10 items-center justify-center rounded-full border border-[#C4523F]/60 text-[#F4B4AC]">
               <IconAlert size={18} />
@@ -110,6 +157,8 @@ export function Shell({ email, signOut, errorCount = 0, children }: { email: str
           <button type="button" onClick={() => openNewBooking()} className="fx-btn flex h-10 items-center gap-1.5 rounded-full bg-amber px-4 text-sm font-bold text-amber-ink"><span className="text-lg leading-none">+</span> Reserva</button>
         </div>
       </header>
+
+      <NoticesDrawer open={noticesOpen} onClose={() => setNoticesOpen(false)} notices={notices} today={today} noticeDays={noticeDays} />
 
       <main className="min-w-0 flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8 xl:px-10">
         <div className="mx-auto max-w-[1400px]">{children}</div>

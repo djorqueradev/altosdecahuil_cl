@@ -8,6 +8,7 @@ import { Card, PageHeader, cls } from '../../_components/ui'
 import { PushToggle } from '../../_components/push-toggle'
 import { paypalConfigured } from '@/lib/paypal'
 import { PhoneCalendar } from '../../_components/phone-calendar'
+import { NoticeSettings } from '../../_components/notice-settings'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Configuración' }
@@ -33,6 +34,12 @@ export default async function SettingsPage(props: PageProps<'/admin/configuracio
       <Card title="Notificaciones en este dispositivo" className="mb-6">
         <PushToggle />
       </Card>
+
+      <div id="avisos" className="scroll-mt-24">
+        <Card title="Avisos de llegadas y DIRECTV" className="mb-6">
+          <NoticeSettings initial={{ noticeDays: s.notice_days ?? 2, noticeHour: s.notice_hour ?? 9, tvDays: s.tv_default_days ?? 5, tvAmount: s.tv_default_amount ?? 5000 }} />
+        </Card>
+      </div>
 
       <Card title="Reservas en el calendario del teléfono" className="mb-6">
         <PhoneCalendar />

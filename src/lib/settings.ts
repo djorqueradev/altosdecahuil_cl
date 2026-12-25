@@ -29,6 +29,13 @@ export type Settings = {
   paypal_enabled: boolean
   /** Recargo que paga el huésped al elegir PayPal (comisión + conversión). */
   paypal_surcharge_percent: number
+  /** Avisar las llegadas con estos días de anticipación (0 = solo el mismo día). */
+  notice_days: number
+  /** Hora (Chile) a la que llegan al celular los avisos del día. */
+  notice_hour: number
+  /** Recarga de DIRECTV que se propone por defecto. */
+  tv_default_days: number
+  tv_default_amount: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -54,6 +61,10 @@ export const DEFAULT_SETTINGS: Settings = {
   payment_link_hours: 24,
   paypal_enabled: false,
   paypal_surcharge_percent: 10,
+  notice_days: 2,
+  notice_hour: 9,
+  tv_default_days: 5,
+  tv_default_amount: 5000,
 }
 
 /** Configuración del negocio editable desde el panel (una sola fila). */

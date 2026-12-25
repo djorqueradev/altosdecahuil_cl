@@ -136,7 +136,7 @@ export function PushToggle({ compact = false }: { compact?: boolean }) {
       <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber/30 bg-amber/[0.07] px-4 py-3 text-sm">
         <p className="min-w-0 flex-1 text-sub">
           <strong className="text-cream">¿Avisos en este {/Mobi|Android|iPhone/.test(typeof navigator === 'undefined' ? '' : navigator.userAgent) ? 'celular' : 'dispositivo'}?</strong>{' '}
-          {state === 'needs-install' ? 'Instala el panel como app (Compartir → Agregar a inicio) y actívalos desde Configuración.' : 'Te avisamos al instante cuando alguien reserve.'}
+          {state === 'needs-install' ? 'Instala el panel como app (Compartir → Agregar a inicio) y actívalos desde Configuración.' : 'Te avisamos cuando alguien reserve y antes de cada llegada.'}
         </p>
         {state === 'off' && (
           <button type="button" disabled={busy} onClick={enable} className={cls.btnSm}>

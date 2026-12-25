@@ -3,7 +3,38 @@ import type { Booking } from '@/lib/types'
 
 export type CabinLite = { id: string; slug: string; name: string; capacity: number; price_per_night: number; cleaning_fee: number; min_nights: number }
 
-export type ItemKind = 'direct' | 'manual' | 'pending' | 'booking' | 'airbnb' | 'block' | 'closed'
+export type ItemKind = 'direct' | 'manual' | 'offline' | 'pending' | 'booking' | 'airbnb' | 'block' | 'closed'
+
+/** Tipo de bloqueo. Solo "reserva" lleva datos del cliente. */
+export type BlockCategory = 'reserva' | 'limpieza' | 'mantencion' | 'uso_propio' | 'otro'
+
+export const BLOCK_CATEGORIES: { id: BlockCategory; label: string }[] = [
+  { id: 'reserva', label: 'Reserva' },
+  { id: 'limpieza', label: 'Limpieza' },
+  { id: 'mantencion', label: 'Mantención' },
+  { id: 'uso_propio', label: 'Uso propio' },
+  { id: 'otro', label: 'Otro' },
+]
+
+export const CONTACT_CHANNELS = [
+  { id: 'whatsapp', label: 'WhatsApp' },
+  { id: 'telefono', label: 'Teléfono' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'otro', label: 'Otro' },
+]
+
+/** Datos del cliente de un bloqueo por reserva (WhatsApp, teléfono…). */
+export type BlockGuest = {
+  name: string
+  phone: string
+  email: string
+  guests: number | null
+  channel: string
+  arrivalTime: string
+  total: number
+  paid: number
+  notes: string
+}
 
 /** Algo que ocupa noches de una cabaña en el calendario. end = día de salida (exclusivo). */
 export type CalItem = {
@@ -16,6 +47,9 @@ export type CalItem = {
   bookingId?: string
   blockId?: string
   reason?: string
+  /** Solo bloqueos */
+  category?: BlockCategory
+  guest?: BlockGuest
   /** Solo eventos de Booking/Airbnb */
   channel?: 'booking' | 'airbnb' | 'hospitable'
   /** Código de la reserva en Airbnb/Booking (viene por Hospitable) */
@@ -30,6 +64,7 @@ export type AdminBooking = Booking & { cabin_name: string }
 export const KIND_LABEL: Record<ItemKind, string> = {
   direct: 'Web (Mercado Pago)',
   manual: 'Manual',
+  offline: 'Reserva por fuera',
   pending: 'Esperando pago',
   booking: 'Booking.com',
   airbnb: 'Airbnb',
@@ -40,6 +75,7 @@ export const KIND_LABEL: Record<ItemKind, string> = {
 export const KIND_BAR: Record<ItemKind, string> = {
   direct: 'bg-amber text-amber-ink',
   manual: 'bg-[#C98A4F] text-amber-ink',
+  offline: 'bg-[#7B5EA7] text-white',
   pending: 'border border-dashed border-amber bg-amber/10 text-amber-light',
   booking: 'bg-[#3D6FD6] text-white',
   airbnb: 'bg-[#8A3F38] text-[#FFE9E5] ring-1 ring-inset ring-[#E6837A]/70',

@@ -6,6 +6,7 @@ import { env } from '@/lib/env'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { expirePendingBookings, syncChannels } from '@/lib/sync'
 import { logError } from '@/lib/errors'
+import { sendDueNotices } from '@/lib/notices'
 
 /**
  * Tarea programada: importa los calendarios de Booking/Airbnb libera reservas sin pagar
@@ -27,5 +28,6 @@ export async function GET(req: Request) {
   const results = Date.now() - newest >= 270_000 ? await syncChannels() : 'reciente'
   const emails = await runScheduledEmails().catch(async (e) => ({ error: await fail('correos programados')(e) }))
   const channelAlerts = await alertChannelBlocks().catch(fail('alertas de bloqueo en canales'))
-  return NextResponse.json({ ok: true, paypal, expired, results, emails, channelAlerts })
+  const notices = await sendDueNotices().catch(fail('avisos de llegadas y DIRECTV'))
+  return NextResponse.json({ ok: true, paypal, expired, results, emails, channelAlerts, notices })
 }

@@ -2,7 +2,7 @@ import 'server-only'
 import { diffDays } from '@/lib/dates'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
-import { CHANNEL_NAME, type AdminBooking, type CalItem } from '../_components/model'
+import { CHANNEL_NAME, type AdminBooking, type BlockCategory, type BlockGuest, type CalItem } from '../_components/model'
 
 type BookingRow = Booking & { cabins: { name: string } | null }
 
@@ -30,7 +30,7 @@ export async function loadOccupancy(from: string, to: string) {
   const nowIso = new Date().toISOString()
   const [bookings, blocks, external] = await Promise.all([
     db.from('bookings').select('*, cabins(name)').in('status', ['confirmed', 'pending']).lt('check_in', to).gt('check_out', from).order('check_in'),
-    db.from('blocks').select('id, cabin_id, start_date, end_date, reason').lt('start_date', to).gt('end_date', from),
+    loadBlocks(from, to),
     db.from('external_busy').select('id, cabin_id, channel, summary, start_date, end_date, orig_start, orig_end, is_reservation').lt('start_date', to).gt('end_date', from),
   ])
   const live = ((bookings.data ?? []) as BookingRow[]).filter((b) => b.status === 'confirmed' || (b.expires_at && b.expires_at > nowIso))
@@ -46,16 +46,21 @@ export async function loadOccupancy(from: string, to: string) {
       label: `${b.guest_first_name} ${b.guest_last_name !== '-' ? b.guest_last_name : ''}`.trim(),
       bookingId: b.id,
     })),
-    ...(blocks.data ?? []).map<CalItem>((k) => ({
-      key: `k-${k.id}`,
-      kind: 'block',
-      cabinId: k.cabin_id,
-      start: k.start_date,
-      end: k.end_date,
-      label: k.reason,
-      blockId: k.id,
-      reason: k.reason,
-    })),
+    ...blocks.map<CalItem>((k) => {
+      const reserva = k.category === 'reserva'
+      return {
+        key: `k-${k.id}`,
+        kind: reserva ? 'offline' : 'block',
+        cabinId: k.cabin_id,
+        start: k.start_date,
+        end: k.end_date,
+        label: reserva ? k.guest?.name || k.reason || 'Reserva por fuera' : k.reason,
+        blockId: k.id,
+        reason: k.reason,
+        category: k.category,
+        guest: reserva ? k.guest : undefined,
+      }
+    }),
     ...((external.data ?? []) as ExternalRow[]).map<CalItem>((e) => {
       if (e.channel === 'hospitable') {
         const h = parseHospitableSummary(e.summary)
@@ -86,6 +91,39 @@ export async function loadOccupancy(from: string, to: string) {
     }),
   ]
   return { items, bookings: adminBookings }
+}
+
+export type BlockRow = { id: string; cabin_id: string; start_date: string; end_date: string; reason: string; category: BlockCategory; guest?: BlockGuest }
+
+const BLOCK_FULL = 'id, cabin_id, start_date, end_date, reason, category, guest_name, guest_phone, guest_email, guests, contact_channel, arrival_time, total, amount_paid, notes'
+
+/** Bloqueos entre [from, to). Si aún no se aplicó el SQL de avisos, se leen sin los datos del cliente. */
+export async function loadBlocks(from: string, to: string): Promise<BlockRow[]> {
+  const db = supabaseAdmin()
+  const full = await db.from('blocks').select(BLOCK_FULL).lt('start_date', to).gt('end_date', from)
+  if (!full.error) {
+    return (full.data ?? []).map((k) => ({
+      id: k.id,
+      cabin_id: k.cabin_id,
+      start_date: k.start_date,
+      end_date: k.end_date,
+      reason: k.reason,
+      category: (k.category ?? 'otro') as BlockCategory,
+      guest: {
+        name: k.guest_name ?? '',
+        phone: k.guest_phone ?? '',
+        email: k.guest_email ?? '',
+        guests: k.guests ?? null,
+        channel: k.contact_channel ?? '',
+        arrivalTime: k.arrival_time ?? '',
+        total: k.total ?? 0,
+        paid: k.amount_paid ?? 0,
+        notes: k.notes ?? '',
+      },
+    }))
+  }
+  const { data } = await db.from('blocks').select('id, cabin_id, start_date, end_date, reason').lt('start_date', to).gt('end_date', from)
+  return (data ?? []).map((k) => ({ ...k, category: (/reserva/i.test(k.reason) ? 'reserva' : 'otro') as BlockCategory }))
 }
 
 /** "Nombre Apellido (HMABC12345)" → nombre, código y plataforma de origen. */

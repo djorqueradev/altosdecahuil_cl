@@ -80,14 +80,36 @@ export async function buildCalendarFeed(cabinSlug?: string): Promise<string> {
   const checkOut = settings.check_out_until || '12:00'
   const site = env.siteUrl()
 
-  const keep = (it: CalItem) => (it.kind === 'direct' || it.kind === 'manual' || it.kind === 'booking' || it.kind === 'airbnb' || it.kind === 'block') && (!only || it.cabinId === only.id)
+  const keep = (it: CalItem) => (it.kind === 'direct' || it.kind === 'manual' || it.kind === 'booking' || it.kind === 'airbnb' || it.kind === 'block' || it.kind === 'offline') && (!only || it.cabinId === only.id)
 
   const events: ICalEvent[] = items.filter(keep).map((it) => {
     const cabin = cabinName(it.cabinId)
     const prefix = only ? '' : `${cabin} · `
     const nights = nightsText(it.start, it.end)
     const stay = [`Llega: ${formatDate(it.start)} desde las ${checkIn}`, `Sale: ${formatDate(it.end)} hasta las ${checkOut}`, `${cabin} · ${nights}`]
-    const panel = `${site}/admin/calendario?mes=${it.start.slice(0, 7)}${it.bookingId ? `&reserva=${it.bookingId}` : ''}`
+    const panel = `${site}/admin/calendario?mes=${it.start.slice(0, 7)}${it.bookingId ? `&reserva=${it.bookingId}` : it.blockId ? `&reserva=${it.blockId}` : ''}`
+
+    if (it.kind === 'offline') {
+      const g = it.guest
+      const balance = g ? Math.max(0, g.total - g.paid) : 0
+      return {
+        uid: `cal-${it.key}@altosdecahuil`,
+        start: it.start,
+        end: it.end,
+        summary: `${prefix}${it.label || 'Reserva'} (${nights})${balance ? ` · saldo ${formatCLP(balance)}` : ''}`,
+        description: [
+          ...stay,
+          g?.guests ? `Huéspedes: ${g.guests}` : '',
+          g?.phone ? `Teléfono: ${g.phone}` : '',
+          g?.arrivalTime ? `Llegada: ${g.arrivalTime}` : '',
+          'Origen: reserva por fuera (bloqueo con datos)',
+          g?.total ? `Total ${formatCLP(g.total)} · pagado ${formatCLP(g.paid)}${balance ? ` · saldo ${formatCLP(balance)}` : ' · pagada'}` : '',
+          g?.notes ? `Notas: ${g.notes}` : '',
+          `Panel: ${panel}`,
+        ].filter(Boolean).join('\n'),
+        url: panel,
+      }
+    }
 
     if (it.kind === 'block') {
       return {

@@ -18,7 +18,7 @@ import type { Booking } from '@/lib/types'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { supabaseServer } from '@/lib/supabase/server'
 import { syncChannels } from '@/lib/sync'
-import type { ActionResult } from './_components/model'
+import { BLOCK_CATEGORIES, type ActionResult, type BlockCategory, type BlockGuest } from './_components/model'
 
 const fail = (error: string): ActionResult => ({ ok: false, error })
 const done = (message?: string, id?: string): ActionResult => {
@@ -339,15 +339,60 @@ export async function clearAlertAction(id: string): Promise<ActionResult> {
 }
 
 // ---------------------------------------------------------------- Bloqueos
-export async function createBlockAction(cabinIds: string[], start: string, end: string, reason: string): Promise<ActionResult> {
+export type BlockInput = {
+  category: BlockCategory
+  reason: string
+  guest?: Partial<BlockGuest>
+}
+
+const CATEGORY_LABEL: Record<BlockCategory, string> = { reserva: 'Reserva', limpieza: 'Limpieza', mantencion: 'Mantención', uso_propio: 'Uso propio', otro: 'Bloqueado' }
+
+/** Columnas del bloqueo según el tipo. Solo una reserva guarda datos del cliente. */
+function blockColumns(input: BlockInput) {
+  const category: BlockCategory = BLOCK_CATEGORIES.some((c) => c.id === input.category) ? input.category : 'otro'
+  const g = category === 'reserva' ? input.guest ?? {} : {}
+  const clean = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null)
+  const money = (v: unknown) => Math.max(0, Math.min(100_000_000, Math.round(Number(v) || 0)))
+  return {
+    category,
+    reason: (input.reason?.trim() || CATEGORY_LABEL[category]).slice(0, 120),
+    guest_name: clean(g.name, 120),
+    guest_phone: clean(g.phone, 40),
+    guest_email: clean(g.email, 160),
+    guests: g.guests ? Math.max(1, Math.min(30, Math.round(Number(g.guests)))) : null,
+    contact_channel: clean(g.channel, 30),
+    arrival_time: clean(g.arrivalTime, 60),
+    total: money(g.total),
+    amount_paid: money(g.paid),
+    notes: clean(g.notes, 2000),
+  }
+}
+
+const MISSING_SQL = 'Falta aplicar el SQL de avisos en Supabase (archivo 20261224120000_avisos.sql).'
+const missingColumn = (e: { message?: string; code?: string } | null) => !!e && (e.code === 'PGRST204' || e.code === '42703' || e.code === '42P01' || /column|does not exist|schema cache/i.test(e.message ?? ''))
+
+export async function createBlockAction(cabinIds: string[], start: string, end: string, input: BlockInput | string): Promise<ActionResult> {
   await requireAdmin()
   if (!cabinIds.length) return fail('Elige al menos una cabaña')
   if (!isISODate(start) || !isISODate(end) || end <= start) return fail('Revisa las fechas')
+  const data = typeof input === 'string' ? { category: 'otro' as BlockCategory, reason: input } : input
+  const cols = blockColumns(data)
+  if (cols.category === 'reserva' && !cols.guest_name) return fail('Escribe el nombre del cliente.')
   const { error } = await supabaseAdmin()
     .from('blocks')
-    .insert(cabinIds.map((cabin_id) => ({ cabin_id, start_date: start, end_date: end, reason: (reason || 'Bloqueado').slice(0, 120) })))
-  if (error) return fail(error.message)
-  return done('Fechas bloqueadas (también se bloquean en Booking y Airbnb).')
+    .insert(cabinIds.map((cabin_id) => ({ cabin_id, start_date: start, end_date: end, ...cols })))
+  if (error) return fail(missingColumn(error) ? MISSING_SQL : error.message)
+  return done(cols.category === 'reserva' ? 'Reserva registrada y fechas bloqueadas (también en Booking y Airbnb).' : 'Fechas bloqueadas (también se bloquean en Booking y Airbnb).')
+}
+
+/** Edita tipo, motivo o datos del cliente de un bloqueo. */
+export async function updateBlockAction(id: string, input: BlockInput): Promise<ActionResult> {
+  await requireAdmin()
+  const cols = blockColumns(input)
+  if (cols.category === 'reserva' && !cols.guest_name) return fail('Escribe el nombre del cliente.')
+  const { error } = await supabaseAdmin().from('blocks').update({ ...cols, updated_at: new Date().toISOString() }).eq('id', id)
+  if (error) return fail(missingColumn(error) ? MISSING_SQL : error.message)
+  return done('Datos guardados.')
 }
 
 export async function deleteBlockAction(id: string): Promise<ActionResult> {
@@ -372,7 +417,7 @@ export async function openDatesAction(cabinId: string, firstNight: string, lastN
   const [{ data: own }, { data: ext }, { data: blocks }] = await Promise.all([
     db.from('bookings').select('code, status, expires_at').eq('cabin_id', cabinId).in('status', ['confirmed', 'pending']).lt('check_in', end).gt('check_out', start),
     db.from('external_busy').select('channel, summary, orig_start, orig_end').eq('cabin_id', cabinId).lt('start_date', end).gt('end_date', start),
-    db.from('blocks').select('id, start_date, end_date, reason').eq('cabin_id', cabinId).lt('start_date', end).gt('end_date', start),
+    db.from('blocks').select('*').eq('cabin_id', cabinId).lt('start_date', end).gt('end_date', start),
   ])
   const ownLive = (own ?? []).filter((b) => b.status === 'confirmed' || (b.expires_at && b.expires_at > nowIso))
   if (ownLive.length) return fail(`En esas fechas hay una reserva (${ownLive.map((b) => b.code).join(', ')}). Cancélala si corresponde.`)
@@ -387,7 +432,11 @@ export async function openDatesAction(cabinId: string, firstNight: string, lastN
     if (k.start_date >= start && k.end_date <= end) await db.from('blocks').delete().eq('id', k.id)
     else if (k.start_date < start && k.end_date > end) {
       await db.from('blocks').update({ end_date: start }).eq('id', k.id)
-      await db.from('blocks').insert({ cabin_id: cabinId, start_date: end, end_date: k.end_date, reason: k.reason })
+      {
+        const { id: _id, created_at: _c, ...rest } = k as Record<string, unknown>
+        void _id; void _c
+        await db.from('blocks').insert({ ...rest, cabin_id: cabinId, start_date: end, end_date: k.end_date })
+      }
     } else if (k.start_date < start) await db.from('blocks').update({ end_date: start }).eq('id', k.id)
     else await db.from('blocks').update({ start_date: end }).eq('id', k.id)
   }
@@ -731,4 +780,51 @@ export async function setNightPriceAction(cabinIds: string[], first: string, las
   revalidatePath('/', 'layout')
   const n = diffDays(first, end)
   return done(price !== null ? `Precio ${formatCLP(price)} por noche en ${n} ${n === 1 ? 'noche' : 'noches'}.` : `Volvió al precio de temporada en ${n} ${n === 1 ? 'noche' : 'noches'}.`)
+}
+
+// ---------------------------------------------------------------- DIRECTV
+export type TvRechargeInput = { id?: string; cabinId: string; date: string; days: number; amount: number; note?: string }
+
+export async function saveTvRechargeAction(input: TvRechargeInput): Promise<ActionResult> {
+  await requireAdmin()
+  if (!input.cabinId) return fail('Elige la cabaña.')
+  if (!isISODate(input.date)) return fail('Revisa la fecha de la recarga.')
+  const days = Math.round(Number(input.days))
+  if (!(days >= 1 && days <= 365)) return fail('Los días deben ser entre 1 y 365.')
+  const row = {
+    cabin_id: input.cabinId,
+    recharged_on: input.date,
+    days,
+    amount: Math.max(0, Math.round(Number(input.amount) || 0)),
+    note: input.note?.trim().slice(0, 300) || null,
+  }
+  const db = supabaseAdmin()
+  const { error } = input.id ? await db.from('tv_recharges').update(row).eq('id', input.id) : await db.from('tv_recharges').insert(row)
+  if (error) return fail(missingColumn(error) ? MISSING_SQL : error.message)
+  revalidatePath('/admin', 'layout')
+  return done(input.id ? 'Recarga actualizada.' : `Recarga registrada: ${days} ${days === 1 ? 'día' : 'días'} por ${formatCLP(row.amount)}.`)
+}
+
+export async function deleteTvRechargeAction(id: string): Promise<ActionResult> {
+  await requireAdmin()
+  const { error } = await supabaseAdmin().from('tv_recharges').delete().eq('id', id)
+  if (error) return fail(error.message)
+  revalidatePath('/admin', 'layout')
+  return done('Recarga eliminada.')
+}
+
+export async function saveNoticeSettingsAction(input: { noticeDays: number; noticeHour: number; tvDays: number; tvAmount: number }): Promise<ActionResult> {
+  await requireAdmin()
+  const { error } = await supabaseAdmin()
+    .from('settings')
+    .update({
+      notice_days: Math.max(0, Math.min(7, Math.round(input.noticeDays))),
+      notice_hour: Math.max(6, Math.min(22, Math.round(input.noticeHour))),
+      tv_default_days: Math.max(1, Math.min(365, Math.round(input.tvDays) || 5)),
+      tv_default_amount: Math.max(0, Math.round(input.tvAmount) || 0),
+    })
+    .eq('id', 1)
+  if (error) return fail(missingColumn(error) ? MISSING_SQL : error.message)
+  revalidatePath('/admin', 'layout')
+  return done('Avisos guardados.')
 }

@@ -28,7 +28,7 @@ type Props = {
 }
 
 type Mode = 'mes' | 'lista'
-const STAY_KINDS: ItemKind[] = ['direct', 'manual', 'booking', 'airbnb']
+const STAY_KINDS: ItemKind[] = ['direct', 'manual', 'offline', 'booking', 'airbnb']
 const WEEKDAY_SHORT = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom']
 
 function readPref<T>(key: string, fallback: T): T {
@@ -142,16 +142,23 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
     if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) go(dx < 0 ? nextMonth : prevMonth)
   }
 
-  // Abrir una reserva al llegar desde el calendario del teléfono
+  // Abrir una reserva al llegar desde el calendario del teléfono (o desde un aviso)
   const opened = useRef(false)
+  const openAnyRef = useRef<((it: CalItem) => void) | null>(null)
   useEffect(() => {
     if (opened.current || !openId) return
     const b = bookingById[openId]
     if (b) {
       opened.current = true
       openBooking(b)
+      return
     }
-  }, [openId, bookingById, openBooking])
+    const it = items.find((x) => x.key === openId || x.blockId === openId || x.eventId === openId)
+    if (it) {
+      opened.current = true
+      openAnyRef.current?.(it)
+    }
+  }, [openId, bookingById, openBooking, items])
 
   function clickDay(cabinId: string, d: string) {
     if (d < today) return
@@ -166,7 +173,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
   const selNights = sel ? diffDays(sel.a, selLast!) + 1 : 0
   const selCabin = sel ? cabins.find((c) => c.id === sel.cabinId) : undefined
   const selEnd = selLast ? addDays(selLast, 1) : undefined
-  const selClosed = !!sel && items.some((it) => it.cabinId === sel.cabinId && (it.kind === 'block' || it.kind === 'closed') && it.start < selEnd! && it.end > selFirst!)
+  const selClosed = !!sel && items.some((it) => it.cabinId === sel.cabinId && (it.kind === 'block' || it.kind === 'offline' || it.kind === 'closed') && it.start < selEnd! && it.end > selFirst!)
 
   // Ocupación del mes por cabaña
   const monthEnd = addMonths(month, 1)
@@ -196,6 +203,15 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
     income += Math.round((b.total * diffDays(s, e)) / n)
     if (b.check_in >= month && b.check_in < monthEnd) toCollect += Math.max(0, b.total - b.amount_paid)
   }
+  // Reservas por fuera (bloqueos con datos del cliente)
+  for (const it of monthStays) {
+    if (it.kind !== 'offline' || !it.guest?.total) continue
+    const n = Math.max(1, diffDays(it.start, it.end))
+    const s = it.start > month ? it.start : month
+    const e = it.end < monthEnd ? it.end : monthEnd
+    income += Math.round((it.guest.total * diffDays(s, e)) / n)
+    if (it.start >= month) toCollect += Math.max(0, it.guest.total - it.guest.paid)
+  }
 
   // Vista lista: estadías y bloqueos del mes, en orden
   const listItems = visibleItems
@@ -203,6 +219,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
     .sort((a, b) => (a.start === b.start ? (a.cabinId < b.cabinId ? -1 : 1) : a.start < b.start ? -1 : 1))
   const cabinName = (id: string) => cabins.find((c) => c.id === id)?.name ?? ''
   const openAny = (it: CalItem) => (it.bookingId && bookingById[it.bookingId] ? openBooking(bookingById[it.bookingId]) : openItem(it, cabinName(it.cabinId)))
+  openAnyRef.current = openAny
 
   return (
     <div className="flex flex-col gap-4">
@@ -445,9 +462,15 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                         <span className="mt-0.5 block truncate text-xs text-muted">
                           {single ? '' : `${cabinName(it.cabinId)} · `}
                           {formatDateShort(it.start)} → {formatDateShort(it.end)} · {nightsOf(it.start, it.end)}
-                          {it.kind === 'block' || it.kind === 'closed' ? ` · ${KIND_LABEL[it.kind]}` : b ? ` · ${b.guests} ${b.guests === 1 ? 'huésped' : 'huéspedes'}` : ` · ${KIND_LABEL[it.kind]}`}
+                          {it.kind === 'offline' ? ` · ${it.guest?.guests ? `${it.guest.guests} pers. · ` : ''}${KIND_LABEL.offline}` : it.kind === 'block' || it.kind === 'closed' ? ` · ${KIND_LABEL[it.kind]}` : b ? ` · ${b.guests} ${b.guests === 1 ? 'huésped' : 'huéspedes'}` : ` · ${KIND_LABEL[it.kind]}`}
                         </span>
                       </span>
+                      {it.kind === 'offline' && !!it.guest?.total && (
+                        <span className="shrink-0 text-right text-xs">
+                          <span className="block font-semibold tabular-nums text-cream">{formatCLP(it.guest.total)}</span>
+                          {it.guest.total > it.guest.paid ? <span className="text-amber-light">Saldo {formatCLP(it.guest.total - it.guest.paid)}</span> : <span className="text-[#9FD8B0]">Pagada</span>}
+                        </span>
+                      )}
                       {b && (
                         <span className="shrink-0 text-right text-xs">
                           {b.total > 0 && <span className="block font-semibold tabular-nums text-cream">{formatCLP(b.total)}</span>}

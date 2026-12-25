@@ -3,10 +3,12 @@
 import { useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
 import { addDays, diffDays, formatDate, todayInChile } from '@/lib/dates'
-import { deleteBlockAction, openDatesAction } from '../actions'
+import { formatCLP } from '@/lib/money'
+import { deleteBlockAction, openDatesAction, updateBlockAction } from '../actions'
+import { BlockFields, blockInput, EMPTY_GUEST } from './block-form'
 import { useAdmin } from './admin-provider'
 import { Drawer } from './drawer'
-import { CHANNEL_NAME, KIND_LABEL, type CalItem } from './model'
+import { BLOCK_CATEGORIES, CHANNEL_NAME, CONTACT_CHANNELS, KIND_LABEL, type BlockCategory, type BlockGuest, type CalItem } from './model'
 import { cls } from './ui'
 
 const CHANNEL_LINK: Record<string, string> = {
@@ -60,18 +62,79 @@ function OpenDatesForm({ item, warn, onDone }: { item: CalItem; warn?: string; o
   )
 }
 
+/** Editar el tipo del bloqueo y los datos del cliente. */
+function EditBlockForm({ item, onDone }: { item: CalItem; onDone: () => void }) {
+  const { run } = useAdmin()
+  const [category, setCategory] = useState<BlockCategory | null>(item.category ?? (item.kind === 'offline' ? 'reserva' : 'otro'))
+  const [reason, setReason] = useState(item.category === 'reserva' ? '' : item.reason ?? '')
+  const [guest, setGuest] = useState<BlockGuest>({ ...EMPTY_GUEST, ...(item.guest ?? {}), phone: item.guest?.phone || EMPTY_GUEST.phone, guests: item.guest?.guests ?? 2, channel: item.guest?.channel || 'whatsapp' })
+  const [busy, setBusy] = useState(false)
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!item.blockId || !category) return
+        setBusy(true)
+        const r = await run(() => updateBlockAction(item.blockId!, blockInput(category, reason, guest)))
+        setBusy(false)
+        if (r.ok) onDone()
+      }}
+      className="flex flex-col gap-5 rounded-2xl border border-cream/10 p-4"
+    >
+      <BlockFields category={category} setCategory={setCategory} reason={reason} setReason={setReason} guest={guest} setGuest={setGuest} />
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy || !category || (category === 'reserva' && !guest.name.trim())} className={cls.btnSm}>{busy ? 'Guardando…' : 'Guardar'}</button>
+        <button type="button" onClick={onDone} className={cls.ghostSm}>Cancelar</button>
+      </div>
+    </form>
+  )
+}
+
+const waLink = (phone: string) => `https://wa.me/${phone.replace(/\D/g, '')}`
+
+function GuestCard({ g }: { g: BlockGuest }) {
+  const balance = Math.max(0, g.total - g.paid)
+  const channel = CONTACT_CHANNELS.find((c) => c.id === g.channel)?.label
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-[#7B5EA7]/40 bg-[#7B5EA7]/[0.07] p-4 text-sm">
+      <div>
+        <p className="text-xs text-muted">Cliente</p>
+        <p className="mt-0.5 text-base font-semibold">{g.name || 'Sin nombre'}</p>
+        <p className="text-xs text-muted">{[g.guests ? `${g.guests} ${g.guests === 1 ? 'persona' : 'personas'}` : '', channel ? `reservó por ${channel}` : '', g.arrivalTime ? `llega ${g.arrivalTime}` : ''].filter(Boolean).join(' · ')}</p>
+      </div>
+      {(g.phone || g.email) && (
+        <div className="flex flex-wrap gap-2">
+          {g.phone && <a href={waLink(g.phone)} target="_blank" rel="noreferrer" className={cls.btnSm}>WhatsApp {g.phone}</a>}
+          {g.phone && <a href={`tel:${g.phone.replace(/[^\d+]/g, '')}`} className={cls.ghostSm}>Llamar</a>}
+          {g.email && <a href={`mailto:${g.email}`} className={cls.ghostSm}>{g.email}</a>}
+        </div>
+      )}
+      {g.total > 0 && (
+        <div className="grid grid-cols-3 gap-2 rounded-xl bg-ink p-3">
+          <div><p className="text-xs text-muted">Total</p><p className="font-semibold tabular-nums">{formatCLP(g.total)}</p></div>
+          <div><p className="text-xs text-muted">Pagado</p><p className="font-semibold tabular-nums">{formatCLP(g.paid)}</p></div>
+          <div><p className="text-xs text-muted">Saldo</p><p className={`font-semibold tabular-nums ${balance ? 'text-amber-light' : 'text-[#A7E3BC]'}`}>{balance ? formatCLP(balance) : 'Pagada'}</p></div>
+        </div>
+      )}
+      {g.notes && <p className="whitespace-pre-line rounded-xl bg-ink p-3 text-[13px] leading-relaxed text-sub">{g.notes}</p>}
+    </section>
+  )
+}
+
 /** Detalle de un bloqueo, de un cierre o de una reserva importada de Booking/Airbnb. */
 export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinName: string; onClose: () => void }) {
   const { run } = useAdmin()
   const [busy, setBusy] = useState(false)
   const [showOpen, setShowOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
   const nights = diffDays(item.start, item.end)
-  const isBlock = item.kind === 'block'
+  const isOffline = item.kind === 'offline'
+  const isBlock = item.kind === 'block' || isOffline
   const isClosed = item.kind === 'closed'
   const viaHospitable = item.channel === 'hospitable'
   const channel = item.channel && !viaHospitable ? CHANNEL_NAME[item.channel] : KIND_LABEL[item.kind]
-  const nightLabels = isBlock || isClosed
-  const title = isBlock ? 'Fechas bloqueadas' : isClosed ? `Cerrado en ${channel}` : `Reserva de ${channel}`
+  const nightLabels = (isBlock && !isOffline) || isClosed
+  const title = isOffline ? 'Reserva por fuera' : isBlock ? 'Fechas bloqueadas' : isClosed ? `Cerrado en ${channel}` : `Reserva de ${channel}`
 
   return (
     <Drawer open onClose={onClose} title={title} subtitle={cabinName} width={460}>
@@ -80,7 +143,7 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
           <div><p className="text-xs text-muted">{nightLabels ? 'Primera noche' : 'Llegada'}</p><p className="mt-0.5 font-semibold">{formatDate(item.start)}</p></div>
           <div><p className="text-xs text-muted">{nightLabels ? 'Última noche' : 'Salida'}</p><p className="mt-0.5 font-semibold">{formatDate(nightLabels ? addDays(item.end, -1) : item.end)}</p></div>
           <div><p className="text-xs text-muted">Noches</p><p className="mt-0.5 font-semibold">{nights}</p></div>
-          {isBlock && <div><p className="text-xs text-muted">Motivo</p><p className="mt-0.5 font-semibold">{item.reason}</p></div>}
+          {isBlock && !isOffline && <div><p className="text-xs text-muted">Motivo</p><p className="mt-0.5 font-semibold">{BLOCK_CATEGORIES.find((c) => c.id === item.category && c.id !== 'otro')?.label ?? item.reason}{item.category && item.category !== 'otro' && item.reason && !BLOCK_CATEGORIES.some((c) => c.label === item.reason) ? ` · ${item.reason}` : ''}</p></div>}
           {viaHospitable && (
             <>
               <div className="col-span-2"><p className="text-xs text-muted">Huésped</p><p className="mt-0.5 font-semibold">{item.label}</p></div>
@@ -89,13 +152,21 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
           )}
         </section>
 
-        {isBlock && (
+        {isOffline && !editing && <GuestCard g={item.guest ?? EMPTY_GUEST} />}
+        {isBlock && (editing ? (
+          <EditBlockForm item={item} onDone={() => { setEditing(false); onClose() }} />
+        ) : (
+          <button type="button" onClick={() => setEditing(true)} className={`${cls.ghostSm} self-start`}>
+            {isOffline ? 'Editar datos de la reserva' : 'Editar motivo / agregar datos del cliente'}
+          </button>
+        ))}
+        {isBlock && !editing && (
           <>
             <button
               type="button"
               disabled={busy}
               onClick={async () => {
-                if (!item.blockId || !window.confirm('¿Quitar todo este bloqueo? Las fechas quedarán disponibles para reservar.')) return
+                if (!item.blockId || !window.confirm(isOffline ? '¿Eliminar esta reserva por fuera? Las fechas quedarán disponibles para reservar.' : '¿Quitar todo este bloqueo? Las fechas quedarán disponibles para reservar.')) return
                 setBusy(true)
                 const r = await run(() => deleteBlockAction(item.blockId!))
                 setBusy(false)
@@ -103,7 +174,7 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
               }}
               className={`${cls.danger} self-start`}
             >
-              Quitar todo el bloqueo
+              {isOffline ? 'Eliminar reserva (libera las fechas)' : 'Quitar todo el bloqueo'}
             </button>
             <OpenDatesForm item={item} onDone={onClose} />
           </>
