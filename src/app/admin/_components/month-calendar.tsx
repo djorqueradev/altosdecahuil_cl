@@ -454,11 +454,13 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                 )
               })}
               {/* DIRECTV: días con señal y cuántos quedan */}
-              {showTv && (
+              {showTv && (tvLanes.length ? tvLanes.some((l) => l.periods[0].start < we || [...l.gaps].some((d) => d < we)) : ws === weeks[0][0]) && (
                 <div className={`grid border-t border-dashed border-cream/[0.06] ${single ? 'grid-cols-1' : 'grid-cols-[36px_minmax(0,1fr)] md:grid-cols-[52px_minmax(0,1fr)]'}`}>
                   {!single && (
-                    <span title="DIRECTV" className="flex items-center justify-center border-r border-cream/[0.04]">
-                      <span className="rounded-md bg-[#16303D] px-1 py-0.5 text-[9px] font-bold uppercase tracking-[0.3px] text-[#9FD3EA] md:px-1.5 md:text-[10px]">TV</span>
+                    <span title="DIRECTV" className="grid content-center justify-items-center gap-[2px] border-r border-cream/[0.04] py-1" style={{ gridTemplateRows: `repeat(${Math.max(1, tvLanes.length)}, 20px)` }}>
+                      {(tvLanes.length ? tvLanes.map((l) => `TV${shortName(l.cabin.name).replace(/^C/, '')}`) : ['TV']).map((t) => (
+                        <span key={t} className="self-center rounded-md bg-[#16303D] px-1 py-0.5 text-[9px] font-bold uppercase leading-none tracking-[0.3px] text-[#9FD3EA] md:px-1.5 md:text-[10px]">{t}</span>
+                      ))}
                     </span>
                   )}
                   <div
@@ -495,7 +497,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                                     const first = k === 0 && !contL
                                     return (
                                       <span key={d} className={`flex min-w-0 items-center justify-center gap-1 truncate px-0.5 ${d < today ? 'text-[#9FD3EA]/50' : left <= 1 ? 'text-[#F9CFC9]' : left === 2 ? 'text-amber-light' : ''}`}>
-                                        {first && !single && <span className="hidden font-bold text-[#9FD3EA]/70 md:inline">{shortName(l.cabin.name)}</span>}
+                                        {first && <span className="hidden font-bold text-[#9FD3EA]/70 md:inline">{single ? 'DIRECTV' : `TV ${shortName(l.cabin.name)}`}</span>}
                                         {d >= today ? (
                                           <>
                                             <span className="md:hidden">{left}</span>
