@@ -152,7 +152,9 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
           )}
         </section>
 
-        {isOffline && !editing && <GuestCard g={item.guest ?? EMPTY_GUEST} />}
+        {isOffline && !editing && (item.guest?.name || item.guest?.phone ? <GuestCard g={item.guest} /> : (
+          <p className="rounded-2xl border border-[#7B5EA7]/40 bg-[#7B5EA7]/[0.07] p-4 text-sm text-sub">Esta reserva aún no tiene los datos del cliente. Tócala en «Editar datos de la reserva» para agregar nombre, teléfono y monto.</p>
+        ))}
         {isBlock && (editing ? (
           <EditBlockForm item={item} onDone={() => { setEditing(false); onClose() }} />
         ) : (
