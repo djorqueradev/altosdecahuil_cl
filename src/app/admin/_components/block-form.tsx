@@ -75,7 +75,7 @@ export function BlockFields({
               <input type="tel" inputMode="tel" value={guest.phone} onChange={(e) => set('phone', e.target.value)} className={cls.input} />
             </label>
             <label className={cls.label}>
-              Email <span className="font-normal text-muted">(opcional)</span>
+              <span>Email <span className="font-normal text-muted">(opcional)</span></span>
               <input type="email" value={guest.email} onChange={(e) => set('email', e.target.value)} className={cls.input} />
             </label>
           </div>
@@ -85,7 +85,7 @@ export function BlockFields({
               <Stepper value={guest.guests ?? 2} onChange={(n) => set('guests', n)} min={1} max={20} label="Personas" />
             </div>
             <label className={cls.label}>
-              Hora de llegada <span className="font-normal text-muted">(opcional)</span>
+              <span>Hora de llegada <span className="font-normal text-muted">(opcional)</span></span>
               <input value={guest.arrivalTime} onChange={(e) => set('arrivalTime', e.target.value)} placeholder="Ej: 15:00" className={cls.input} />
             </label>
           </div>
@@ -111,7 +111,7 @@ export function BlockFields({
           </div>
           {guest.total > 0 && <p className="-mt-2 text-[13px] text-muted">{balance ? `Saldo por cobrar: ${formatCLP(balance)}` : 'Pagada completa'}</p>}
           <label className={cls.label}>
-            Notas <span className="font-normal text-muted">(opcional)</span>
+            <span>Notas <span className="font-normal text-muted">(opcional)</span></span>
             <textarea rows={3} value={guest.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Mascotas, quién paga, lo que acordaron…" className={`${cls.input} h-auto py-2.5`} />
           </label>
         </fieldset>
