@@ -11,6 +11,8 @@ import { useAdmin } from './admin-provider'
 import { chileNowMinutes, cleaningMarks, type Cleaning } from './cleaning'
 import { KIND_BAR, KIND_LABEL, paymentState, type AdminBooking, type CabinLite, type CalItem, type ItemKind } from './model'
 import { cls } from './ui'
+import Link from 'next/link'
+import { tvPeriods, type TvRecharge } from '@/lib/tv'
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 
@@ -25,6 +27,8 @@ type Props = {
   cleanings?: Cleaning[]
   /** Reserva a abrir al cargar (enlace desde el calendario del teléfono). */
   openId?: string
+  /** Recargas de DIRECTV (para la línea de días con señal). */
+  tv?: TvRecharge[]
 }
 
 type Mode = 'mes' | 'lista'
@@ -49,7 +53,7 @@ type Sel = { cabinId: string; a: string; b?: string }
 
 const shortName = (n: string) => n.replace(/^Caba(ñ|n)a\s*/i, 'C')
 
-export function MonthCalendar({ month, today, view, items, bookings, rates, cleanings = [], openId }: Props) {
+export function MonthCalendar({ month, today, view, items, bookings, rates, cleanings = [], openId, tv = [] }: Props) {
   const { cabins, times, openBooking, openItem, openNewBooking, openBlock, run } = useAdmin()
   const [nowMin] = useState(() => chileNowMinutes())
   const marks = useMemo(() => cleaningMarks(items, cleanings, today, nowMin, times.checkIn), [items, cleanings, today, nowMin, times.checkIn])
@@ -61,6 +65,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
   const [priceOpen, setPriceOpen] = useState(false)
   const [hidden, setHiddenState] = useState<ItemKind[]>([])
   const [mode, setModeState] = useState<Mode>('mes')
+  const [showTv, setShowTvState] = useState(true)
   const router = useRouter()
   const [navigating, startNav] = useTransition()
 
@@ -69,7 +74,12 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
     // eslint-disable-next-line react-hooks/set-state-in-effect -- leer las preferencias guardadas al montar
     setHiddenState(readPref<ItemKind[]>('cal-hidden', []))
     setModeState(readPref<Mode>('cal-mode', 'mes'))
+    setShowTvState(readPref<boolean>('cal-tv', true))
   }, [])
+  const setShowTv = (v: boolean) => {
+    setShowTvState(v)
+    writePref('cal-tv', v)
+  }
   const setHidden = (fn: (h: ItemKind[]) => ItemKind[]) =>
     setHiddenState((h) => {
       const n = fn(h)
@@ -84,6 +94,25 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
   const single = view !== 'todas'
   const lanes: CabinLite[] = single ? cabins.filter((c) => c.slug === view) : cabins
   const bookingById = useMemo(() => Object.fromEntries(bookings.map((b) => [b.id, b])), [bookings])
+  // DIRECTV: tramos con señal por cabaña (solo cabañas con recargas registradas)
+  const tvLanes = useMemo(
+    () =>
+      lanes
+        .map((c) => {
+          const periods = tvPeriods(c.id, tv)
+          // Noches con huéspedes sin señal (desde hoy): hay que recargar
+          const covered = (d: string) => periods.some((p) => d >= p.start && d < p.end)
+          const gaps = new Set<string>()
+          if (periods.length)
+            for (const it of items) {
+              if (it.cabinId !== c.id || !STAY_KINDS.includes(it.kind)) continue
+              for (let d = it.start > today ? it.start : today; d < it.end; d = addDays(d, 1)) if (!covered(d)) gaps.add(d)
+            }
+          return { cabin: c, periods, gaps }
+        })
+        .filter((l) => l.periods.length),
+    [lanes, tv, items, today],
+  )
 
   const weeks = useMemo(() => {
     const first = month
@@ -424,6 +453,79 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                   </div>
                 )
               })}
+              {/* DIRECTV: días con señal y cuántos quedan */}
+              {showTv && (
+                <div className={`grid border-t border-dashed border-cream/[0.06] ${single ? 'grid-cols-1' : 'grid-cols-[36px_minmax(0,1fr)] md:grid-cols-[52px_minmax(0,1fr)]'}`}>
+                  {!single && (
+                    <span title="DIRECTV" className="flex items-center justify-center border-r border-cream/[0.04]">
+                      <span className="rounded-md bg-[#16303D] px-1 py-0.5 text-[9px] font-bold uppercase tracking-[0.3px] text-[#9FD3EA] md:px-1.5 md:text-[10px]">TV</span>
+                    </span>
+                  )}
+                  <div
+                    className="relative grid py-1"
+                    style={{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gridTemplateRows: `repeat(${Math.max(1, tvLanes.length)}, 20px)`, rowGap: 2 }}
+                  >
+                    {tvLanes.length === 0 ? (
+                      ws === weeks[0][0] ? (
+                        <Link href="/admin#tv" className="col-span-7 flex items-center px-2 text-[11px] text-muted hover:text-cream">
+                          DIRECTV: registra una recarga en Hoy para ver aquí los días que quedan →
+                        </Link>
+                      ) : null
+                    ) : (
+                      tvLanes.map((l, row) => (
+                        <div key={l.cabin.id} className="contents">
+                          {l.periods
+                            .filter((p) => p.start < we && p.end > ws)
+                            .map((p) => {
+                              const a = p.start > ws ? p.start : ws
+                              const b = p.end < we ? p.end : we
+                              const contL = p.start < ws
+                              const contR = p.end > we
+                              return (
+                                <Link
+                                  key={p.start}
+                                  href="/admin#tv"
+                                  title={`DIRECTV ${l.cabin.name}: señal del ${formatDate(p.start)} al ${formatDate(addDays(p.end, -1))}`}
+                                  className={`grid items-center bg-[#16303D] text-[10px] font-semibold tabular-nums text-[#9FD3EA] md:text-[11px] ${contL ? '' : 'rounded-l-md'} ${contR ? '' : 'rounded-r-md'} ${p.end <= today ? 'opacity-40' : ''}`}
+                                  style={{ gridColumn: `${diffDays(ws, a) + 1} / ${diffDays(ws, b) + 1}`, gridRow: row + 1, gridTemplateColumns: `repeat(${diffDays(a, b)}, minmax(0, 1fr))` }}
+                                >
+                                  {Array.from({ length: diffDays(a, b) }, (_, k) => {
+                                    const d = addDays(a, k)
+                                    const left = diffDays(d, p.end)
+                                    const first = k === 0 && !contL
+                                    return (
+                                      <span key={d} className={`flex min-w-0 items-center justify-center gap-1 truncate px-0.5 ${d < today ? 'text-[#9FD3EA]/50' : left <= 1 ? 'text-[#F9CFC9]' : left === 2 ? 'text-amber-light' : ''}`}>
+                                        {first && !single && <span className="hidden font-bold text-[#9FD3EA]/70 md:inline">{shortName(l.cabin.name)}</span>}
+                                        {d >= today ? (
+                                          <>
+                                            <span className="md:hidden">{left}</span>
+                                            <span className="hidden md:inline">{left === 1 ? 'último día' : `${left} días`}</span>
+                                          </>
+                                        ) : null}
+                                      </span>
+                                    )
+                                  })}
+                                </Link>
+                              )
+                            })}
+                          {week.filter((d) => l.gaps.has(d)).map((d) => (
+                            <Link
+                              key={'gap' + d}
+                              href="/admin#tv"
+                              title={`${l.cabin.name}: hay huéspedes y DIRECTV no tiene señal el ${formatDate(d)}. Hay que recargar.`}
+                              className="flex items-center justify-center rounded-md bg-[#4A1F1A] text-[10px] font-bold text-[#F9CFC9] ring-1 ring-inset ring-[#E6837A]/50 md:text-[11px]"
+                              style={{ gridColumn: `${diffDays(ws, d) + 1} / span 1`, gridRow: row + 1 }}
+                            >
+                              <span className="md:hidden">!</span>
+                              <span className="hidden md:inline">sin señal</span>
+                            </Link>
+                          ))}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )
         })}
@@ -510,6 +612,15 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
             </button>
           )
         })}
+        <button
+          type="button"
+          aria-pressed={showTv}
+          onClick={() => setShowTv(!showTv)}
+          className={`flex min-h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 font-semibold transition-opacity ${showTv ? 'border-cream/15' : 'border-cream/10 opacity-45'}`}
+        >
+          <span aria-hidden="true" className="h-3 w-3 rounded bg-[#16303D] ring-1 ring-inset ring-[#9FD3EA]/50" />
+          DIRECTV
+        </button>
       </div>
       <details className="group rounded-xl border border-cream/[0.06] px-4 py-2.5 text-[12px] text-sub">
         <summary className="cursor-pointer select-none font-semibold text-cream/90">Cómo leer el calendario</summary>

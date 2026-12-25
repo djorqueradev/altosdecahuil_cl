@@ -43,3 +43,17 @@ export function tvLabel(s: TvStatus): { text: string; tone: 'green' | 'amber' | 
   if (s.daysLeft === 2) return { text: 'Mañana es el último día', tone: 'amber' }
   return { text: `Quedan ${s.daysLeft} días`, tone: 'green' }
 }
+
+/** Tramos con señal de una cabaña: [start, end) con end = primer día sin señal. */
+export function tvPeriods(cabinId: string, recharges: TvRecharge[]): { start: string; end: string }[] {
+  const list = recharges
+    .filter((r) => r.cabin_id === cabinId)
+    .sort((a, b) => (a.recharged_on === b.recharged_on ? a.created_at.localeCompare(b.created_at) : a.recharged_on.localeCompare(b.recharged_on)))
+  const out: { start: string; end: string }[] = []
+  for (const r of list) {
+    const cur = out.at(-1)
+    if (cur && r.recharged_on <= cur.end) cur.end = addDays(cur.end, r.days)
+    else out.push({ start: r.recharged_on, end: addDays(r.recharged_on, r.days) })
+  }
+  return out
+}
