@@ -8,7 +8,7 @@ import { formatCLP } from '@/lib/money'
 import { OpenDetail } from '../../../_components/clickable'
 import { STATUS } from '../../../_components/model'
 import { Badge, Card, cls, Stat } from '../../../_components/ui'
-import { loadClient, whatsappLink } from '../../../_lib/clients'
+import { loadClient, stayKey, whatsappLink, type ClientBooking } from '../../../_lib/clients'
 import { EVENT, listSentEmails } from '../../../_lib/sent-emails'
 import { toAdminBooking } from '../../../_lib/queries'
 
@@ -22,6 +22,9 @@ const initials = (name: string) =>
     .slice(0, 2)
     .map((w) => w[0]!.toUpperCase())
     .join('') || '?'
+
+/** Abre el detalle que corresponde: la reserva o, si es por fuera, el bloqueo con sus datos. */
+const detailOf = (b: ClientBooking) => (b.offline ? { item: b.offline, cabinName: b.cabins?.name } : { booking: toAdminBooking(b) })
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -40,10 +43,11 @@ export default async function ClientPage(props: PageProps<'/admin/clientes/[id]'
 
   const first = c.name.split(' ')[0]
   const wa = c.phone ? whatsappLink(c.phone, `Hola ${first}, te escribimos de Altos de Cahuil.`) : null
-  const notes = c.bookings.filter((b) => b.notes).map((b) => ({ code: b.code, date: b.check_in, text: b.notes! }))
-  const internal = c.bookings.filter((b) => b.internal_notes).map((b) => ({ code: b.code, text: b.internal_notes! }))
-  const arrival = c.bookings.find((b) => b.arrival_window)?.arrival_window
   const upcoming = c.current ?? c.nextStay
+  const upcomingAll = upcoming ? c.bookings.filter((b) => b.status === 'confirmed' && stayKey(b) === stayKey(upcoming)) : []
+  const notes = c.bookings.filter((b) => b.notes).map((b) => ({ code: b.code, date: b.check_in, text: b.notes! }))
+  const internal = c.bookings.filter((b) => b.internal_notes).map((b) => ({ id: b.id, code: b.offline ? `${b.cabins?.name} · ${formatDateShort(b.check_in)}` : b.code, text: b.internal_notes! }))
+  const arrival = c.bookings.find((b) => b.arrival_window)?.arrival_window
   const mails = c.email
     ? await listSentEmails()
         .then((l) => l.filter((m) => (m.to ?? []).some((t) => t.toLowerCase() === c.email.toLowerCase())))
@@ -99,16 +103,20 @@ export default async function ClientPage(props: PageProps<'/admin/clientes/[id]'
         <div className="flex flex-col gap-5">
           {upcoming && (
             <Card title={c.current ? 'Estadía en curso' : 'Próxima estadía'}>
-              <OpenDetail booking={toAdminBooking(upcoming)} className="-m-2 rounded-xl p-2">
-                <p className="text-[18px] font-semibold">
-                  {upcoming.cabins?.name} · {formatDate(upcoming.check_in)} → {formatDate(upcoming.check_out)}
-                </p>
-                <p className="mt-1 text-sm text-sub">
-                  {upcoming.nights} {upcoming.nights === 1 ? 'noche' : 'noches'} · {bookingPartyLabel(upcoming)} · {formatCLP(upcoming.total)}
-                  {upcoming.amount_paid < upcoming.total && <span className="text-amber-light"> · saldo {formatCLP(upcoming.total - upcoming.amount_paid)}</span>}
-                </p>
-                <p className="mt-2 text-[13px] text-amber">Ver reserva {upcoming.code} →</p>
-              </OpenDetail>
+              <div className="flex flex-col gap-5">
+                {upcomingAll.map((b) => (
+                  <OpenDetail key={b.id} {...detailOf(b)} className="-m-2 rounded-xl p-2">
+                    <p className="text-[18px] font-semibold">
+                      {b.cabins?.name} · {formatDate(b.check_in)} → {formatDate(b.check_out)}
+                    </p>
+                    <p className="mt-1 text-sm text-sub">
+                      {b.nights} {b.nights === 1 ? 'noche' : 'noches'} · {bookingPartyLabel(b)} · {formatCLP(b.total)}
+                      {b.amount_paid < b.total && <span className="text-amber-light"> · saldo {formatCLP(b.total - b.amount_paid)}</span>}
+                    </p>
+                    <p className="mt-2 text-[13px] text-amber">{b.offline ? 'Ver reserva por fuera' : `Ver reserva ${b.code}`} →</p>
+                  </OpenDetail>
+                ))}
+              </div>
             </Card>
           )}
 
@@ -118,7 +126,7 @@ export default async function ClientPage(props: PageProps<'/admin/clientes/[id]'
                 const st = STATUS[b.status] ?? { label: b.status, tone: 'gray' as const }
                 return (
                   <li key={b.id}>
-                    <OpenDetail booking={toAdminBooking(b)} className="flex items-center gap-4 px-5 py-3.5">
+                    <OpenDetail {...detailOf(b)} className="flex items-center gap-4 px-5 py-3.5">
                       <span className="min-w-0 flex-1">
                         <span className="block font-semibold">
                           {formatDateShort(b.check_in)} → {formatDateShort(b.check_out)} · {b.cabins?.name}
@@ -196,7 +204,7 @@ export default async function ClientPage(props: PageProps<'/admin/clientes/[id]'
             <Card title="Notas internas">
               <ul className="flex flex-col gap-3 text-[14px] text-sub">
                 {internal.map((n) => (
-                  <li key={n.code}>
+                  <li key={n.id}>
                     <p className="text-xs font-semibold text-muted">{n.code}</p>
                     <p className="mt-0.5 whitespace-pre-line">{n.text}</p>
                   </li>
