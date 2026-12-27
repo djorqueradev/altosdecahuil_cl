@@ -320,7 +320,6 @@ export async function changeBookingDatesAction(id: string, checkIn: string, chec
     .update({
       check_in: checkIn,
       check_out: checkOut,
-      nights,
       subtotal,
       cleaning_fee: q && !q.has_unpriced ? q.cleaning_fee : b.cleaning_fee,
       total,
