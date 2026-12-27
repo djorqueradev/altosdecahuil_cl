@@ -124,7 +124,8 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
   const [pay, setPay] = useState({ depositPercent: 50, linkHours: 24, transferReady: true, paypalReady: false })
   const [guestFills, setGuestFills] = useState(true)
   const [created, setCreated] = useState<{ ids: string[]; message?: string } | null>(null)
-  const [method, setMethod] = useState('transferencia')
+  /** null = aún no lo eligen */
+  const [method, setMethod] = useState<string | null>(null)
   const [notes, setNotes] = useState('')
   const [qRaw, setQ] = useState<QuoteResult | null>(null)
   const [saving, setSaving] = useState(false)
@@ -159,7 +160,9 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
   const advanceN = advanceOf(adv, totalN)
   // Lo que falta se cobra en línea: ahí solo sirven los medios que el huésped puede usar.
   const methods = PAYMENT_METHODS.filter((m) => (paid === 'link' ? ['transferencia', 'mercadopago', 'paypal'].includes(m.id) : true) && (m.id !== 'paypal' || pay.paypalReady || paid === 'partial' || paid === 'full'))
-  const via = (methods.some((m) => m.id === method) ? method : 'transferencia') as PayVia
+  // Sin los datos de la cuenta no se puede generar un link para transferir: parte en Mercado Pago.
+  const fallback = paid === 'link' && !pay.transferReady ? 'mercadopago' : 'transferencia'
+  const via = (methods.some((m) => m.id === method) ? method : fallback) as PayVia
   const transferMissing = via === 'transferencia' && !pay.transferReady && paid !== 'full'
   const amountPaid = paid === 'full' ? totalN : paid === 'partial' ? advanceN : 0
   const depositN = advanceN
@@ -298,7 +301,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         {paid === 'link' && guestFills ? (
           <>
             <p className="text-[13px] leading-relaxed text-sub">
-              Al abrir el link, el huésped llena su nombre, correo, teléfono y quiénes vienen, acepta las condiciones y paga. Hasta entonces la reserva aparece como <strong className="text-cream">“Por completar”</strong>.
+              Al abrir el link, el huésped llena su nombre, correo, teléfono y quiénes vienen, acepta las condiciones y paga. Hasta entonces la reserva aparece como <strong className="text-cream">“Por completar”</strong>. El link aparece al tocar <strong className="text-cream">Crear y generar link</strong>.
             </p>
             <label className={cls.label}>
               Teléfono / WhatsApp (opcional, para mandarle el link)
@@ -398,9 +401,8 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Ej: llegan tarde, traen mascota, pidieron leña…" className={cls.textarea} />
       </label>
 
-      {error && <p role="alert" className="rounded-xl border border-[#E6837A]/40 bg-[#3A1D1A] px-3.5 py-2.5 text-sm text-[#F9CFC9]">{error}</p>}
-
-      <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center justify-between gap-3 border-t border-cream/[0.07] bg-[#171411] px-5 py-4 md:-mx-6 md:px-6">
+      <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center justify-between gap-3 border-t border-cream/[0.07] bg-[#171411] px-5 py-4 md:-mx-6 md:px-6">
+        {error && <p role="alert" className="w-full rounded-xl border border-[#E6837A]/40 bg-[#3A1D1A] px-3.5 py-2.5 text-sm text-[#F9CFC9]">{error}</p>}
         <div className="text-sm">
           <p className="font-semibold">{totalN ? formatCLP(totalN) : '—'}</p>
           <p className="text-xs text-muted">

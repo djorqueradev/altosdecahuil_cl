@@ -5,10 +5,10 @@ import { IconChat, IconMail } from '@/components/icons'
 import type { PayVia } from '@/lib/pay-via'
 import { cls } from './ui'
 
+/** Sin un teléfono válido, WhatsApp abre la lista de contactos para elegir a quién mandarlo. */
 function waLink(phone: string, text: string) {
   const digits = phone.replace(/\D/g, '')
-  if (digits.length < 8) return null
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
+  return `https://wa.me/${digits.length < 8 ? '' : digits}?text=${encodeURIComponent(text)}`
 }
 
 /** El link de pago de una reserva, listo para copiar, mandar por WhatsApp o por correo. */
@@ -55,7 +55,7 @@ export function PayLinkBox({
     : hold
     ? `${hello}, te escribimos de Altos de Cahuil. Para confirmar tu reserva (${summary}), completa tus datos y paga ${amountText} con ${how} aquí: ${url}`
     : `${hello}, te escribimos de Altos de Cahuil. Si quieres dejar pagado ${amountText} de tu reserva (${summary}), puedes hacerlo con ${how} aquí: ${url} (o al llegar, como prefieras).`
-  const wa = phone ? waLink(phone, text) : null
+  const wa = waLink(phone, text)
 
   async function copy() {
     try {
@@ -80,7 +80,7 @@ export function PayLinkBox({
         <button type="button" onClick={copy} className={cls.btnSm}>{copied ? '¡Copiado!' : 'Copiar'}</button>
       </div>
       <div className="flex flex-wrap gap-2">
-        {wa && <a href={wa} target="_blank" rel="noreferrer" className={cls.btnSm}><IconChat size={16} /> Mandar por WhatsApp</a>}
+        <a href={wa} target="_blank" rel="noreferrer" className={cls.btnSm}><IconChat size={16} /> Mandar por WhatsApp</a>
         {onEmail && (
           <button type="button" disabled={busy} onClick={onEmail} className={cls.ghostSm}>
             <IconMail size={14} /> {emailLabel ?? 'Mandar por correo'}
