@@ -62,6 +62,8 @@ export type Booking = {
   channel_alerted_at?: string | null
   channel_alert_count?: number | null
   payment_method: string | null
+  /** Cómo va a pagar (o pagó) según el panel. null = el huésped elige entre Mercado Pago y PayPal. */
+  pay_via?: string | null
   internal_notes: string | null
   send_emails?: boolean
   reminder_sent_at?: string | null

@@ -3,7 +3,9 @@ import { addDays, todayInChile } from '@/lib/dates'
 import { env } from '@/lib/env'
 import { logError } from '@/lib/errors'
 import { formatCLP } from '@/lib/money'
+import type { Payment } from '@/lib/payments'
 import { notifyAdmins } from '@/lib/push'
+import { missingReceiptOf } from '@/lib/receipts'
 import { getSettings, type Settings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
@@ -13,6 +15,8 @@ import {
   guestConfirmed,
   guestPaymentLink,
   guestPaymentReceived,
+  guestReceiptReceived,
+  guestReceiptRejected,
   guestReminder,
   guestThanks,
   ownerAbandoned,
@@ -94,12 +98,19 @@ const wantsGuestEmails = (b: Booking) => b.send_emails !== false && isEmail(b.gu
 
 /* ---------------- disparadores ---------------- */
 
+/** Pagó todo por transferencia (registrado en el panel) y todavía no adjunta el comprobante. */
+async function missingReceipt(b: Booking) {
+  if (b.payment_method !== 'transferencia' || b.amount_paid < b.total) return false
+  const { data, error } = await supabaseAdmin().from('payments').select('*').eq('booking_id', b.id).order('created_at')
+  return !error && !!missingReceiptOf(b, (data ?? []) as Payment[])
+}
+
 /** Pago aprobado en la web: confirmación al huésped + aviso a ustedes. */
 export async function sendBookingConfirmed(b: Booking, cabinName: string) {
   const s = await getSettings()
   const cabin = await cabinOf(b.cabin_id).then((c) => ({ ...c, name: c.name || cabinName }))
   const ctx = ctxFor(b, s, cabin)
-  if (wantsGuestEmails(b)) await sendEmail(b.guest_email, guestConfirmed(ctx), { idempotencyKey: `confirmed/${b.id}`, tag: 'confirmada' })
+  if (wantsGuestEmails(b)) await sendEmail(b.guest_email, guestConfirmed({ ...ctx, askReceipt: await missingReceipt(b) }), { idempotencyKey: `confirmed/${b.id}`, tag: 'confirmada' })
   if (b.source === 'direct') {
     await Promise.all([
       sendEmail(ownerRecipients(s), ownerNew(ctx), { replyTo: isEmail(b.guest_email) ? b.guest_email : undefined, idempotencyKey: `owner-new/${b.id}`, tag: 'aviso-reserva' }),
@@ -127,7 +138,7 @@ export async function resendConfirmation(bookingId: string): Promise<SendResult>
   if (!b) return { ok: false, error: 'Reserva no encontrada.' }
   if (b.status !== 'confirmed') return { ok: false, error: 'Solo se puede enviar la confirmación de reservas confirmadas.' }
   if (!isEmail(b.guest_email)) return { ok: false, error: 'La reserva no tiene un correo válido.' }
-  return sendEmail(b.guest_email, guestConfirmed(ctxFor(b, await getSettings())), { tag: 'confirmada' })
+  return sendEmail(b.guest_email, guestConfirmed({ ...ctxFor(b, await getSettings()), askReceipt: await missingReceipt(b) }), { tag: 'confirmada' })
 }
 
 export async function sendBookingCancelled(bookingId: string, refund?: CancelRefund): Promise<SendResult | null> {
@@ -146,10 +157,23 @@ export async function sendPaymentLink(bookingId: string): Promise<SendResult> {
   return sendEmail(b.guest_email, guestPaymentLink(ctxFor(b, await getSettings())), { tag: 'link-de-pago' })
 }
 
-/** Recibo cuando paga el saldo (o parte) por el link, con la reserva ya confirmada. */
+/** Recibo de un pago (abono, total o saldo), venga del link, de una transferencia aprobada o registrado en el panel. */
 export async function sendPaymentReceived(b: BookingWithCabin, paid: number) {
   if (!isEmail(b.guest_email)) return null
-  return sendEmail(b.guest_email, guestPaymentReceived(ctxFor(b, await getSettings()), paid), { tag: 'pago-recibido' })
+  const cabin = b.cabins ?? (await cabinOf(b.cabin_id))
+  return sendEmail(b.guest_email, guestPaymentReceived({ ...ctxFor(b, await getSettings(), cabin), askReceipt: await missingReceipt(b) }, paid), { tag: 'pago-recibido' })
+}
+
+/** El huésped subió su comprobante: le avisamos que lo estamos revisando. */
+export async function sendReceiptReceived(b: BookingWithCabin, amount: number) {
+  if (!isEmail(b.guest_email)) return null
+  return sendEmail(b.guest_email, guestReceiptReceived(ctxFor(b, await getSettings()), amount), { tag: 'comprobante-recibido' })
+}
+
+/** No pudimos validar el comprobante: le pedimos que lo revise. */
+export async function sendReceiptRejected(b: BookingWithCabin, reason: string) {
+  if (!isEmail(b.guest_email)) return null
+  return sendEmail(b.guest_email, guestReceiptRejected(ctxFor(b, await getSettings()), reason), { tag: 'comprobante-rechazado' })
 }
 
 /** Reservas web cuyo plazo de pago venció: correo para reintentar + aviso a ustedes. */

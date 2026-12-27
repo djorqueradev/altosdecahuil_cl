@@ -7,6 +7,7 @@ import { Flash } from '../../_components/flash'
 import { Card, PageHeader, cls } from '../../_components/ui'
 import { PushToggle } from '../../_components/push-toggle'
 import { paypalConfigured } from '@/lib/paypal'
+import { transferReady } from '@/lib/pay-via'
 import { PhoneCalendar } from '../../_components/phone-calendar'
 import { NoticeSettings } from '../../_components/notice-settings'
 
@@ -17,6 +18,7 @@ export default async function SettingsPage(props: PageProps<'/admin/configuracio
   const sp = await props.searchParams
   const [s, cabins] = await Promise.all([getSettings(), getAllCabinsAdmin()])
   const paypalReady = paypalConfigured()
+  const transferOk = transferReady(s)
 
   return (
     <>
@@ -92,6 +94,23 @@ export default async function SettingsPage(props: PageProps<'/admin/configuracio
                 <input name="paypal_surcharge_percent" type="number" min={0} max={30} defaultValue={s.paypal_surcharge_percent} className={`${cls.input} max-w-[160px]`} />
                 <span className="text-xs font-normal text-muted">Cubre la comisión de PayPal (~5,4% + USD 0,30) y la conversión a pesos (~3,5%). Se cobra en dólares al valor del día y no se devuelve si cancela.</span>
               </label>
+            </div>
+            <div id="transferencias" className="flex scroll-mt-24 flex-col gap-3 rounded-xl border border-cream/10 p-4 md:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">Transferencias</p>
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${transferOk ? 'bg-[#1F3A2A] text-[#9FD8B0]' : 'bg-surface-2 text-muted'}`}>
+                  {transferOk ? 'Cuenta lista' : 'Faltan los datos de la cuenta'}
+                </span>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className={cls.label}>Banco<input name="transfer_bank" defaultValue={s.transfer_bank} className={cls.input} /></label>
+                <label className={cls.label}>Tipo de cuenta<input name="transfer_account_type" defaultValue={s.transfer_account_type} placeholder="Cuenta corriente" className={cls.input} /></label>
+                <label className={cls.label}>Número de cuenta<input name="transfer_account_number" defaultValue={s.transfer_account_number} inputMode="numeric" className={cls.input} /></label>
+                <label className={cls.label}>Titular<input name="transfer_holder" defaultValue={s.transfer_holder} className={cls.input} /></label>
+                <label className={cls.label}>RUT<input name="transfer_rut" defaultValue={s.transfer_rut} className={cls.input} /></label>
+                <label className={cls.label}>Correo para el aviso del banco<input name="transfer_email" type="email" defaultValue={s.transfer_email} className={cls.input} /></label>
+              </div>
+              <span className="text-xs font-normal text-muted">El huésped los ve en su página de pago cuando eliges Transferencia, y ahí mismo adjunta el comprobante.</span>
             </div>
             <label className={`${cls.label} md:col-span-2`}>
               Normas de la casa (opcional)

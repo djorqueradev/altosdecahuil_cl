@@ -1,11 +1,13 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
 import { addDays, diffDays, todayInChile } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { createManualBookingAction, getPaySettingsAction, quoteAction, type QuoteResult } from '../actions'
 import { PayLinkBox } from './pay-link-box'
+import type { PayVia } from '@/lib/pay-via'
 import { useAdmin } from './admin-provider'
 import { PAYMENT_METHODS } from './model'
 import { cls } from './ui'
@@ -43,6 +45,42 @@ export function Stepper({ value, onChange, min = 1, max = 20, label }: { value: 
   )
 }
 
+/** pct = porcentaje elegido; null = monto escrito a mano. */
+type Advance = { pct: number | null; amount: number }
+const advanceOf = (a: Advance, total: number) => (a.pct === null ? Math.min(a.amount, total) : Math.round((total * a.pct) / 100))
+
+/** Adelanto: se elige el % del total o se escribe el monto. */
+function AdvanceFields({ label, hint, total, suggested, value, onChange }: { label: string; hint?: string; total: number; suggested: number; value: Advance; onChange: (a: Advance) => void }) {
+  const amount = advanceOf(value, total)
+  const percents = [...new Set([30, 50, 70, suggested])].filter((n) => n > 0 && n < 100).sort((a, b) => a - b)
+  return (
+    <>
+      <Segmented
+        ariaLabel="Porcentaje de adelanto"
+        value={value.pct === null ? 'otro' : String(value.pct)}
+        onChange={(v) => onChange({ pct: v === 'otro' ? null : Number(v), amount })}
+        options={[...percents.map((n) => ({ id: String(n), label: `${n}%` })), { id: 'otro', label: 'Otro monto' }]}
+      />
+      <label className={cls.label}>
+        {label} · {total ? `${Math.round((amount / total) * 100)}%` : `${value.pct ?? 0}%`} del total
+        <input
+          value={amount ? formatCLP(amount).replace('$', '').trim() : ''}
+          onChange={(e) => onChange({ pct: null, amount: toInt(e.target.value) })}
+          inputMode="numeric"
+          className={cls.input}
+        />
+        {hint && <span className="text-xs font-normal text-muted">{hint}</span>}
+      </label>
+    </>
+  )
+}
+
+const LINK_TEXT: Record<string, string> = {
+  transferencia: 'Se genera un link con los datos de tu cuenta, donde el huésped sube el comprobante.',
+  mercadopago: 'Se genera un link de Mercado Pago.',
+  paypal: 'Se genera un link de PayPal, en dólares.',
+}
+
 export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefill; onDone: () => void }) {
   const { cabins, run } = useAdmin()
   const today = todayInChile()
@@ -59,12 +97,11 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
   const [totalTouched, setTotalTouched] = useState(false)
   const [paid, setPaid] = useState<'none' | 'link' | 'partial' | 'full'>('none')
   const [offerDeposit, setOfferDeposit] = useState(true)
-  const [deposit, setDeposit] = useState('')
-  const [depositTouched, setDepositTouched] = useState(false)
-  const [pay, setPay] = useState({ depositPercent: 50, linkHours: 24 })
+  /** null = el % sugerido en Configuración */
+  const [advance, setAdvance] = useState<Advance | null>(null)
+  const [pay, setPay] = useState({ depositPercent: 50, linkHours: 24, transferReady: true, paypalReady: false })
   const [guestFills, setGuestFills] = useState(true)
   const [created, setCreated] = useState<{ id: string; message?: string } | null>(null)
-  const [partial, setPartial] = useState('')
   const [method, setMethod] = useState('transferencia')
   const [notes, setNotes] = useState('')
   const [qRaw, setQ] = useState<QuoteResult | null>(null)
@@ -93,8 +130,14 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
 
   const q = nights ? qRaw : null
   const totalN = toInt(total)
-  const amountPaid = paid === 'full' ? totalN : paid === 'partial' ? Math.min(toInt(partial), totalN) : 0
-  const depositN = depositTouched ? Math.min(toInt(deposit), totalN) : Math.round((totalN * pay.depositPercent) / 100)
+  const adv = advance ?? { pct: pay.depositPercent, amount: 0 }
+  const advanceN = advanceOf(adv, totalN)
+  // Lo que falta se cobra en línea: ahí solo sirven los medios que el huésped puede usar.
+  const methods = PAYMENT_METHODS.filter((m) => (paid === 'link' ? ['transferencia', 'mercadopago', 'paypal'].includes(m.id) : true) && (m.id !== 'paypal' || pay.paypalReady || paid === 'partial' || paid === 'full'))
+  const via = (methods.some((m) => m.id === method) ? method : 'transferencia') as PayVia
+  const transferMissing = via === 'transferencia' && !pay.transferReady && paid !== 'full'
+  const amountPaid = paid === 'full' ? totalN : paid === 'partial' ? advanceN : 0
+  const depositN = advanceN
   const depositOk = paid === 'link' && offerDeposit && depositN > 0 && depositN < totalN
   const conflicts = q && q.ok ? q.conflicts : []
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
@@ -106,6 +149,9 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
     const fills = paid === 'link' && guestFills
     if (!fills && !firstName.trim()) return setError('Escribe el nombre del huésped.')
     if (paid === 'link' && !totalN) return setError('Escribe el total para poder generar el link de pago.')
+    if (paid === 'partial' && !totalN) return setError('Escribe el total de la estadía.')
+    if (paid === 'partial' && !amountPaid) return setError('Elige cuánto abonó.')
+    if (paid === 'link' && transferMissing) return setError('Primero agrega los datos de tu cuenta en Configuración → Transferencias.')
     setSaving(true)
     const r = await run(() =>
       createManualBookingAction({
@@ -120,7 +166,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         sendEmail: !fills && sendEmail && emailOk,
         total: totalN,
         amountPaid,
-        paymentMethod: amountPaid > 0 ? method : '',
+        payVia: via,
         notes,
         payLink: paid === 'link',
         depositAmount: depositOk ? depositN : null,
@@ -129,7 +175,8 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
     )
     setSaving(false)
     if (!r.ok) return setError(r.error ?? 'No se pudo crear')
-    if (paid === 'link' && r.id) setCreated({ id: r.id, message: r.message })
+    const share = paid === 'link' || (via === 'transferencia' && totalN > 0 && !transferMissing)
+    if (share && r.id) setCreated({ id: r.id, message: r.message })
     else onDone()
   }
 
@@ -142,8 +189,10 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
           guestName={paid === 'link' && guestFills ? '' : firstName.trim()}
           phone={phone.trim() === '+56 9' ? '' : phone}
           summary={`${cabin?.name ?? 'la cabaña'}, ${checkIn} al ${checkOut}`}
-          amountText={depositOk ? `un abono de ${formatCLP(depositN)} o el total de ${formatCLP(totalN)}` : formatCLP(totalN)}
-          hold
+          amountText={depositOk ? `un abono de ${formatCLP(depositN)} o el total de ${formatCLP(totalN)}` : amountPaid ? `el saldo de ${formatCLP(totalN - amountPaid)}` : `el total de ${formatCLP(totalN)}`}
+          via={via}
+          hold={paid === 'link'}
+          receiptOnly={paid !== 'link' && amountPaid >= totalN}
         />
         <button type="button" onClick={onDone} className={`${cls.btn} self-end`}>Listo</button>
       </div>
@@ -225,7 +274,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         {emailOk && !(paid === 'link' && guestFills) && (
           <label className="flex items-center gap-3 text-sm text-sub">
             <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} className="h-5 w-5 accent-amber" />
-            {paid === 'link' ? 'Enviarle el link de pago por correo' : 'Enviarle la confirmación y el recordatorio por correo'}
+            {paid === 'link' ? 'Enviarle el link de pago por correo' : 'Enviarle la confirmación y los demás correos de su reserva'}
           </label>
         )}
       </section>
@@ -267,7 +316,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         {paid === 'link' && (
           <div className="flex flex-col gap-3 rounded-xl border border-amber/30 bg-amber/[0.06] p-3.5">
             <p className="text-[13px] leading-relaxed text-sub">
-              Se genera un link de Mercado Pago. Las fechas quedan <strong className="text-cream">apartadas {pay.linkHours} h</strong>; cuando pague, la reserva se confirma sola y le llega la confirmación. Si no paga, se liberan solas.
+              {LINK_TEXT[via]} Las fechas quedan <strong className="text-cream">apartadas {pay.linkHours} h</strong>; {via === 'transferencia' ? 'cuando apruebes el comprobante, la reserva se confirma y le llega la confirmación' : 'cuando pague, la reserva se confirma sola y le llega la confirmación'}. Si no paga, se liberan solas.
             </p>
             <Segmented
               ariaLabel="Qué puede pagar"
@@ -279,30 +328,26 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
               ]}
             />
             {offerDeposit && (
-              <label className={cls.label}>
-                Abono (CLP) · {totalN ? `${Math.round((depositN / totalN) * 100)}%` : `${pay.depositPercent}%`} del total
-                <input
-                  value={depositN ? formatCLP(depositN).replace('$', '').trim() : ''}
-                  onChange={(e) => {
-                    setDepositTouched(true)
-                    setDeposit(String(toInt(e.target.value)))
-                  }}
-                  inputMode="numeric"
-                  className={cls.input}
-                />
-                <span className="text-xs font-normal text-muted">El huésped elige: pagar este abono (el resto al llegar) o el total de una vez.</span>
-              </label>
+              <AdvanceFields label="Abono (CLP)" hint={`El huésped elige: pagar este abono (el resto ${via === 'transferencia' ? 'lo transfiere después' : 'al llegar'}) o el total de una vez.`} total={totalN} suggested={pay.depositPercent} value={adv} onChange={setAdvance} />
             )}
           </div>
         )}
         {paid === 'partial' && (
-          <label className={cls.label}>
-            Monto abonado (CLP)
-            <input value={partial ? formatCLP(toInt(partial)).replace('$', '').trim() : ''} onChange={(e) => setPartial(String(toInt(e.target.value)))} inputMode="numeric" className={cls.input} />
-          </label>
+          <div className="flex flex-col gap-3 rounded-xl border border-amber/30 bg-amber/[0.06] p-3.5">
+            <AdvanceFields label="Monto abonado (CLP)" total={totalN} suggested={pay.depositPercent} value={adv} onChange={setAdvance} />
+          </div>
         )}
-        {paid !== 'none' && (
-          <Segmented ariaLabel="Medio de pago" value={method} onChange={setMethod} options={PAYMENT_METHODS.map((m) => ({ id: m.id, label: m.label }))} />
+        <p className="text-[13px] font-medium text-sub">{paid === 'partial' || paid === 'full' ? '¿Cómo pagó?' : '¿Cómo va a pagar?'}</p>
+        <Segmented ariaLabel="Medio de pago" value={via} onChange={setMethod} options={methods.map((m) => ({ id: m.id, label: m.label }))} />
+        {via === 'transferencia' && !transferMissing && paid !== 'link' && (
+          <p className="text-xs text-muted">
+            {paid === 'full' ? 'Le mandamos un link para que adjunte el comprobante.' : `Le mandamos un link con los datos de tu cuenta para ${paid === 'partial' ? 'el saldo' : 'el pago'}, donde adjunta el comprobante.`}
+          </p>
+        )}
+        {transferMissing && (
+          <p className="text-[13px] text-amber-light">
+            Faltan los datos de tu cuenta para que el huésped pueda transferir. <Link href="/admin/configuracion#transferencias" onClick={onDone} className="underline underline-offset-2">Agregarlos en Configuración</Link>
+          </p>
         )}
       </section>
 

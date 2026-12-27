@@ -147,15 +147,26 @@ export async function buildCalendarFeed(cabinSlug?: string): Promise<string> {
       }
     }
 
-    // Airbnb / Booking (datos del iCal del canal: no traen nombre ni teléfono)
+    // Airbnb / Booking (el iCal del canal no trae nombre ni teléfono; pueden agregarse en el panel)
     const channel = it.kind === 'airbnb' ? CHANNEL_NAME.airbnb : CHANNEL_NAME.booking
     const name = it.label && it.label !== channel ? it.label : ''
+    const g = it.guest
+    const balance = g ? Math.max(0, g.total - g.paid) : 0
     return {
       uid: `cal-${it.key}@altosdecahuil`,
       start: it.start,
       end: it.end,
       summary: `${prefix}${channel}${name ? ` · ${name}` : ''} (${nights})`,
-      description: [...stay, `Reserva de ${channel}${it.code ? ` · código ${it.code}` : ''}. Los datos del huésped están en ${channel}.`, `Panel: ${panel}`].join('\n'),
+      description: [
+        ...stay,
+        g?.guests ? `Huéspedes: ${g.guests}` : '',
+        g?.phone ? `Teléfono: ${g.phone}` : '',
+        g?.arrivalTime ? `Llegada: ${g.arrivalTime}` : '',
+        `Reserva de ${channel}${it.code ? ` · código ${it.code}` : ''}.${g ? '' : ` Los datos del huésped están en ${channel}.`}`,
+        g?.total ? `Total ${formatCLP(g.total)} · pagado ${formatCLP(g.paid)}${balance ? ` · saldo ${formatCLP(balance)}` : ' · pagada'}` : '',
+        g?.notes ? `Notas: ${g.notes}` : '',
+        `Panel: ${panel}`,
+      ].filter(Boolean).join('\n'),
       url: panel,
     }
   })

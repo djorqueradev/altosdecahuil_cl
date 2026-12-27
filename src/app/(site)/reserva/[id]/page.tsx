@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { AutoRefresh } from '@/components/auto-refresh'
 import { Confetti } from '@/components/confetti'
 import { IconChat, IconCheck, IconMail } from '@/components/icons'
@@ -11,6 +11,7 @@ import { getOrder, type MPOrder } from '@/lib/mercadopago'
 import { finishPayPalPayment, type Payment } from '@/lib/payments'
 import { formatCLP } from '@/lib/money'
 import { site } from '@/lib/site'
+import { payViaOf, transferReady } from '@/lib/pay-via'
 import { getSettings, whatsappHref } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
@@ -75,7 +76,10 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
     }
   }
 
-  const waHref = whatsappHref(await getSettings(), `Hola, tengo una consulta sobre mi reserva ${booking.code}`)
+  const settings = await getSettings()
+  const via = payViaOf(booking, transferReady(settings))
+  if (via === 'transferencia' && booking.status === 'pending' && !mpStatus && !fromLink) redirect(`/reserva/${booking.id}/transferencia`)
+  const waHref = whatsappHref(settings, `Hola, tengo una consulta sobre mi reserva ${booking.code}`)
   const linkPaid = linkPay?.status === 'paid'
   // Pago en curso: Mercado Pago dijo aprobado/pendiente o la order tiene un pago que aún se procesa.
   const inFlight =
@@ -137,12 +141,12 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
 
         <div>
           <h1 className="font-display text-[clamp(40px,4.4vw,60px)] font-medium leading-none">
-            {confirmed ? (linkPaid && linkPay?.kind === 'balance' ? '¡Pago recibido!' : '¡Tu pago fue confirmado!') : waiting ? 'Confirmando tu pago…' : 'El pago no se completó'}
+            {confirmed ? (linkPaid && linkPay?.kind === 'balance' ? '¡Pago recibido!' : booking.amount_paid > 0 ? '¡Tu pago fue confirmado!' : '¡Tu reserva está confirmada!') : waiting ? 'Confirmando tu pago…' : 'El pago no se completó'}
           </h1>
           <p className="mt-3.5 text-[17px] leading-relaxed text-sub">
             {confirmed
               ? due > 0
-                ? `Tu reserva en ${site.name} está confirmada. Pagaste ${formatCLP(booking.amount_paid)}; el saldo de ${formatCLP(due)} se paga al llegar.`
+                ? `Tu reserva en ${site.name} está confirmada. ${booking.amount_paid > 0 ? `Pagaste ${formatCLP(booking.amount_paid)}; el saldo de ${formatCLP(due)}` : `El total de ${formatCLP(due)}`} se paga ${via === 'transferencia' ? 'por transferencia' : via === 'efectivo' ? 'en efectivo al llegar' : 'al llegar'}.`
                 : `Tu reserva en ${site.name} está lista${linkPaid && linkPay?.kind === 'balance' ? ' y pagada completa' : ''}. Te enviamos el comprobante${booking.guest_email.includes('@') ? ` a ${booking.guest_email}` : ''}.`
               : waiting
                 ? 'Esto toma unos segundos, no cierres esta página. Si ya pagaste, la confirmación también te llegará por correo.'
@@ -190,8 +194,8 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
             </>
           ) : null}
         </div>
-        {confirmed && due > 0 && (
-          <Link href={payHref} className="fx-link text-sm font-semibold text-amber">Pagar el saldo ahora ({formatCLP(due)})</Link>
+        {confirmed && due > 0 && via !== 'efectivo' && via !== 'otro' && (
+          <Link href={payHref} className="fx-link text-sm font-semibold text-amber">{via === 'transferencia' ? 'Ver datos para transferir' : booking.amount_paid > 0 ? 'Pagar el saldo ahora' : 'Pagar ahora'} ({formatCLP(due)})</Link>
         )}
         {(confirmed || balanceFailed) && (
           <Link href={`/reserva/${booking.id}/gestionar`} className="fx-link text-sm text-sub">Cambiar fechas o cancelar</Link>

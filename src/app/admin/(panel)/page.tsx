@@ -29,7 +29,7 @@ function who(it: CalItem, bookings: Record<string, AdminBooking>) {
   if (it.kind === 'offline') return { name: it.label, booking: undefined }
   if (it.kind === 'block') return { name: `Bloqueo: ${it.label}`, booking: undefined }
   if (it.kind === 'closed') return { name: it.label, booking: undefined }
-  if (it.channel === 'hospitable') return { name: it.label, booking: undefined }
+  if (it.channel === 'hospitable' || it.guest) return { name: it.label, booking: undefined }
   return { name: `Reserva de ${KIND_LABEL[it.kind]}`, booking: undefined }
 }
 
@@ -71,7 +71,7 @@ export default async function TodayPage() {
     .map(toAdminBooking)
     .filter((b) => b.amount_paid < b.total)
   const waiting = bookings.filter((b) => b.status === 'pending')
-  const offlineToCollect = items.filter((i) => i.kind === 'offline' && i.end >= today && i.guest && i.guest.paid < i.guest.total)
+  const offlineToCollect = items.filter((i) => i.end >= today && i.guest && i.guest.paid < i.guest.total)
   const collectCount = toCollect.length + offlineToCollect.length
 
   // Indicadores del mes
@@ -106,11 +106,13 @@ export default async function TodayPage() {
               {cabinName[it.cabinId]} · {tag}
               {w.booking?.arrival_window && tag === 'llega' ? ` · ${w.booking.arrival_window}` : ''}
               {w.booking ? ` · ${w.booking.guests} pers.` : ''}
-              {it.kind === 'offline' ? `${it.guest?.arrivalTime && tag === 'llega' ? ` · ${it.guest.arrivalTime}` : ''}${it.guest?.guests ? ` · ${it.guest.guests} pers.` : ''} · por fuera` : ''}
+              {it.guest?.arrivalTime && tag === 'llega' ? ` · ${it.guest.arrivalTime}` : ''}
+              {it.guest?.guests ? ` · ${it.guest.guests} pers.` : ''}
+              {it.kind === 'offline' ? ' · por fuera' : it.guest ? ` · ${KIND_LABEL[it.kind]}` : ''}
             </span>
           </span>
           {w.booking && w.booking.amount_paid < w.booking.total && <Badge tone="amber">Saldo {formatCLP(w.booking.total - w.booking.amount_paid)}</Badge>}
-          {it.kind === 'offline' && it.guest && it.guest.paid < it.guest.total && <Badge tone="amber">Saldo {formatCLP(it.guest.total - it.guest.paid)}</Badge>}
+          {it.guest && it.guest.paid < it.guest.total && <Badge tone="amber">Saldo {formatCLP(it.guest.total - it.guest.paid)}</Badge>}
         </OpenDetail>
       </li>
     )
@@ -261,7 +263,7 @@ export default async function TodayPage() {
                   <OpenDetail item={it} cabinName={cabinName[it.cabinId]} className="flex items-center gap-3 rounded-xl px-3 py-2.5">
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-semibold">{it.label}</span>
-                      <span className="block truncate text-xs text-muted">{cabinName[it.cabinId]} · llega {formatDate(it.start)} · por fuera</span>
+                      <span className="block truncate text-xs text-muted">{cabinName[it.cabinId]} · llega {formatDate(it.start)} · {it.kind === 'offline' ? 'por fuera' : KIND_LABEL[it.kind]}</span>
                     </span>
                     <span className="text-right">
                       <span className="block text-sm font-bold tabular-nums text-amber-light">{formatCLP(it.guest!.total - it.guest!.paid)}</span>

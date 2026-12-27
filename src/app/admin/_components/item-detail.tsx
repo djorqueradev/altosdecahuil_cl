@@ -4,8 +4,8 @@ import { useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
 import { addDays, diffDays, formatDate, todayInChile } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { deleteBlockAction, openDatesAction, updateBlockAction } from '../actions'
-import { BlockFields, blockInput, EMPTY_GUEST } from './block-form'
+import { clearChannelGuestAction, deleteBlockAction, openDatesAction, saveChannelGuestAction, updateBlockAction } from '../actions'
+import { BlockFields, blockInput, cleanGuest, EMPTY_GUEST, GuestFields } from './block-form'
 import { useAdmin } from './admin-provider'
 import { Drawer } from './drawer'
 import { BLOCK_CATEGORIES, CHANNEL_NAME, CONTACT_CHANNELS, KIND_LABEL, type BlockCategory, type BlockGuest, type CalItem } from './model'
@@ -90,6 +90,50 @@ function EditBlockForm({ item, onDone }: { item: CalItem; onDone: () => void }) 
   )
 }
 
+/** Datos del huésped de una reserva (o cierre) que llegó del calendario de Airbnb/Booking. */
+function ChannelGuestForm({ item, onDone, onCancel }: { item: CalItem; onDone: () => void; onCancel: () => void }) {
+  const { run } = useAdmin()
+  const fromChannel = item.channel === 'hospitable' && !CHANNEL_NAMES.includes(item.label) ? item.label : ''
+  const [guest, setGuest] = useState<BlockGuest>({ ...EMPTY_GUEST, name: fromChannel, ...(item.guest ?? {}), phone: item.guest?.phone || EMPTY_GUEST.phone, guests: item.guest?.guests ?? 2 })
+  const [busy, setBusy] = useState(false)
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!item.eventId) return
+        setBusy(true)
+        const r = await run(() => saveChannelGuestAction(item.eventId!, cleanGuest(guest)))
+        setBusy(false)
+        if (r.ok) onDone()
+      }}
+      className="flex flex-col gap-5 rounded-2xl border border-cream/10 p-4"
+    >
+      <GuestFields guest={guest} setGuest={setGuest} showContact={false} />
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={busy || !guest.name.trim()} className={cls.btnSm}>{busy ? 'Guardando…' : 'Guardar'}</button>
+        <button type="button" onClick={onCancel} className={cls.ghostSm}>Cancelar</button>
+        {item.guest && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              if (!window.confirm('¿Borrar los datos de este huésped? Las fechas siguen como las informa el canal.')) return
+              setBusy(true)
+              const r = await run(() => clearChannelGuestAction(item.eventId!))
+              setBusy(false)
+              if (r.ok) onDone()
+            }}
+            className={cls.ghostSm}
+          >
+            Borrar datos
+          </button>
+        )}
+      </div>
+    </form>
+  )
+}
+
+const CHANNEL_NAMES: string[] = Object.values(CHANNEL_NAME)
 const waLink = (phone: string) => `https://wa.me/${phone.replace(/\D/g, '')}`
 
 function GuestCard({ g }: { g: BlockGuest }) {
@@ -133,6 +177,7 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
   const isClosed = item.kind === 'closed'
   const viaHospitable = item.channel === 'hospitable'
   const channel = item.channel && !viaHospitable ? CHANNEL_NAME[item.channel] : KIND_LABEL[item.kind]
+  const canAddGuest = !isBlock && !!item.eventId
   const nightLabels = (isBlock && !isOffline) || isClosed
   const title = isOffline ? 'Reserva por fuera' : isBlock ? 'Fechas bloqueadas' : isClosed ? `Cerrado en ${channel}` : `Reserva de ${channel}`
 
@@ -182,7 +227,19 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
           </>
         )}
 
-        {isClosed && (
+        {canAddGuest && (editing ? (
+          <ChannelGuestForm item={item} onDone={onClose} onCancel={() => setEditing(false)} />
+        ) : (
+          <>
+            {item.guest && <GuestCard g={item.guest} />}
+            {isClosed && <p className="text-sm leading-relaxed text-sub">¿Es una reserva? Agrega los datos del huésped y estas noches quedan como <strong className="text-cream">reserva de {channel}</strong>: se bloquean en la web y en el otro canal, y te avisamos antes de que lleguen.</p>}
+            <button type="button" onClick={() => setEditing(true)} className={`${item.guest ? cls.ghostSm : cls.btnSm} self-start`}>
+              {item.guest ? 'Editar datos del huésped' : 'Agregar datos del huésped'}
+            </button>
+          </>
+        ))}
+
+        {isClosed && !editing && (
           <>
             <p className="text-sm leading-relaxed text-sub">
               {channel} tiene estas noches <strong className="text-cream">cerradas</strong>, pero no es una reserva. Puede ser que no hayas abierto esas fechas allá
@@ -196,12 +253,12 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
           </>
         )}
 
-        {!isBlock && !isClosed && (
+        {!isBlock && !isClosed && !editing && (
           <>
             <p className="text-sm leading-relaxed text-sub">
               {viaHospitable
                 ? `Reserva hecha en ${channel}. Los mensajes con el huésped y el detalle del pago están en Hospitable.`
-                : `Esta reserva viene del calendario de ${channel}. Los datos del huésped y el pago se ven allá; aquí solo bloquea las fechas para que nadie más reserve.`}
+                : `Esta reserva viene del calendario de ${channel}, que solo nos informa las fechas. Los mensajes y el pago se ven allá; los datos del huésped los puedes agregar aquí.`}
             </p>
             <a href={CHANNEL_LINK[item.channel ?? item.kind]} target="_blank" rel="noreferrer" className={`${cls.btnSm} self-start`}>Abrir {viaHospitable ? 'Hospitable' : channel} ↗</a>
             {item.channel === 'booking' &&

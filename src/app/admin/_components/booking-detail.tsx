@@ -3,14 +3,17 @@
 import Link from 'next/link'
 import { clientIdOf } from '@/lib/client-key'
 import { bookingPartyLabel } from '@/lib/guests'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
 import { IconCalendar, IconChat, IconMail } from '@/components/icons'
 import { addDays, formatDate } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { cancelBookingAction, changeBookingDatesAction, deleteBookingAction, clearAlertAction, confirmHeldAction, extendHoldAction, getPaymentsAction, resendConfirmationAction, sendPaymentLinkAction, setDepositAction, setPaymentAction, updateBookingAction } from '../actions'
+import { cancelBookingAction, changeBookingDatesAction, deleteBookingAction, clearAlertAction, confirmHeldAction, extendHoldAction, getBookingAction, getPaymentsAction, getPaySettingsAction, resendConfirmationAction, sendPaymentLinkAction, setDepositAction, setPayViaAction, setPaymentAction, updateBookingAction } from '../actions'
 import type { Payment } from '@/lib/payments'
+import { payViaOf } from '@/lib/pay-via'
+import { missingReceiptOf, RECEIPT_ALERT } from '@/lib/receipts'
 import { PayLinkBox } from './pay-link-box'
+import { ReceiptReview } from './receipt-review'
 import { useAdmin } from './admin-provider'
 import { Drawer } from './drawer'
 import { Segmented } from './new-booking-form'
@@ -20,14 +23,19 @@ import { Badge, cls } from './ui'
 const toInt = (v: string) => Math.max(0, Math.round(Number(v.replace(/[^\d]/g, '')) || 0))
 const clean = (v: string | null | undefined) => (v && v !== '-' ? v : '')
 
+const validEmailOf = (b: AdminBooking) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean(b.guest_email))
+
 function waLink(phone: string, text: string) {
   const digits = phone.replace(/\D/g, '')
   if (digits.length < 8) return null
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
 }
 
-export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; onClose: () => void }) {
+export function BookingDetail({ booking: initial, onClose }: { booking: AdminBooking; onClose: () => void }) {
   const { run, times } = useAdmin()
+  // El panel se abre con los datos del calendario: los refrescamos al abrir y después de cada cambio.
+  const [b, setB] = useState(initial)
+  const [pays, setPays] = useState({ transferReady: true, paypalReady: false })
   const [notes, setNotes] = useState(b.internal_notes ?? '')
   const [payMode, setPayMode] = useState(false)
   const [amount, setAmount] = useState(String(b.amount_paid || ''))
@@ -51,13 +59,18 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [dep, setDep] = useState(String(b.deposit_amount ?? Math.round(b.total / 2)))
 
+  const id = initial.id
+  const refresh = useCallback(async () => {
+    const [fresh, list] = await Promise.all([getBookingAction(id).catch(() => null), getPaymentsAction(id).catch(() => [])])
+    if (fresh) setB(fresh)
+    setPayments(list)
+  }, [id])
+
   useEffect(() => {
-    let alive = true
-    getPaymentsAction(b.id).then((r) => alive && setPayments(r)).catch(() => alive && setPayments([]))
-    return () => {
-      alive = false
-    }
-  }, [b.id, b.amount_paid])
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- trae la reserva al día al abrir
+    refresh()
+    getPaySettingsAction().then(setPays).catch(() => null)
+  }, [refresh])
 
   const st = STATUS[b.status]
   const pay = paymentState(b)
@@ -67,6 +80,12 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
   const holdUntil = held ? new Date(b.expires_at!).toLocaleString('es-CL', { timeZone: 'America/Santiago', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''
   const deposit = b.amount_paid === 0 && b.deposit_amount && b.deposit_amount < b.total ? b.deposit_amount : null
   const linkAmount = b.amount_paid > 0 ? `el saldo de ${formatCLP(balance)}` : deposit ? `un abono de ${formatCLP(deposit)} o el total de ${formatCLP(b.total)}` : `el total de ${formatCLP(b.total)}`
+  const via = payViaOf(b, pays.transferReady)
+  const review = payments?.find((p) => p.status === 'review')
+  const online = via !== 'efectivo' && via !== 'otro'
+  const transferMissing = via === 'transferencia' && !pays.transferReady
+  const needsReceipt = !!missingReceiptOf(b, payments ?? [])
+  const mails = validEmailOf(b) && b.send_emails !== false
   const METHOD = (id: string) => (id === 'mercadopago' ? 'Mercado Pago' : PAYMENT_METHODS.find((m) => m.id === id)?.label ?? id)
   const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' })
   const shortTime = (iso: string) => new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -74,14 +93,17 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
   const name = `${b.guest_first_name} ${clean(b.guest_last_name)}`.trim()
   const phone = clean(b.guest_phone)
   const email = clean(b.guest_email)
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  const validEmail = validEmailOf(b)
   const wa = phone ? waLink(phone, `Hola ${b.guest_first_name}, te escribimos de Altos de Cahuil por tu reserva ${b.code} (${formatDate(b.check_in)} → ${formatDate(b.check_out)}).`) : null
 
   async function act<T extends { ok: boolean }>(fn: () => Promise<T>, closeAfter = false) {
     setBusy(true)
     const r = await run(fn as never)
     setBusy(false)
-    if ((r as T).ok && closeAfter) onClose()
+    if ((r as T).ok) {
+      if (closeAfter) onClose()
+      else await refresh()
+    }
     return r as T
   }
 
@@ -100,7 +122,7 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
       }
     >
       <div className="flex flex-col gap-6">
-        {b.admin_alert && (
+        {b.admin_alert && !(review && b.admin_alert === RECEIPT_ALERT) && (
           <div role="alert" className="flex flex-col gap-2 rounded-xl border border-amber/40 bg-amber/10 p-3.5 text-sm text-amber-light">
             <p>⚠ {b.admin_alert}</p>
             <button type="button" disabled={busy} onClick={() => act(() => clearAlertAction(b.id))} className={`${cls.ghostSm} self-start`}>Marcar resuelta</button>
@@ -161,9 +183,11 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
           )}
           {b.payment_method && <p className="text-xs text-muted">Medio: {PAYMENT_METHODS.find((m) => m.id === b.payment_method)?.label ?? b.payment_method}{b.mp_payment_id ? ` · Mercado Pago #${b.mp_payment_id}` : ''}</p>}
 
-          {held && (
+          {active && review && <ReceiptReview key={review.id} payment={review} balance={balance} pending={b.status === 'pending'} busy={busy} act={act} />}
+
+          {held && !review && (
             <div className="flex flex-col gap-2 rounded-xl border border-amber/40 bg-amber/10 p-3.5 text-sm text-amber-light">
-              <p>Apartada esperando el pago del link hasta el <strong>{holdUntil}</strong>. Si no paga, las fechas se liberan solas.</p>
+              <p>Apartada esperando {via === 'transferencia' ? 'la transferencia' : 'el pago del link'} hasta el <strong>{holdUntil}</strong>. Si no paga, las fechas se liberan solas.</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={busy} onClick={() => act(() => extendHoldAction(b.id, 24))} className={cls.ghostSm}>Darle 24 h más</button>
                 <button
@@ -180,7 +204,29 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
             </div>
           )}
 
-          {active && balance > 0 && (
+          {active && balance > 0 && !review && (
+            <div className="flex flex-col gap-2">
+              <p className="text-[13px] font-medium text-sub">{b.amount_paid > 0 ? '¿Cómo va a pagar el saldo?' : '¿Cómo va a pagar?'}</p>
+              <Segmented
+                ariaLabel="Cómo va a pagar"
+                value={via ?? ''}
+                onChange={(v) => { if (v !== via) act(() => setPayViaAction(b.id, v)) }}
+                options={PAYMENT_METHODS.filter((m) => m.id !== 'paypal' || pays.paypalReady || via === 'paypal').map((m) => ({ id: m.id as string, label: m.label }))}
+              />
+              {!via && <p className="text-xs text-muted">Sin elegir: el link ofrece Mercado Pago{pays.paypalReady ? ' o PayPal' : ''}.</p>}
+              {!pays.transferReady && (
+                <p className="text-xs text-muted">
+                  Para cobrar por transferencia, <Link href="/admin/configuracion#transferencias" onClick={onClose} className="text-amber underline underline-offset-2">agrega los datos de tu cuenta</Link>.
+                </p>
+              )}
+            </div>
+          )}
+
+          {needsReceipt && (
+            <PayLinkBox bookingId={b.id} guestName={b.guest_first_name} phone={phone} summary={`${b.cabin_name}, ${formatDate(b.check_in)} al ${formatDate(b.check_out)}`} amountText="" receiptOnly />
+          )}
+
+          {active && balance > 0 && !review && online && !transferMissing && (
             <>
               <PayLinkBox
                 bookingId={b.id}
@@ -188,6 +234,7 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
                 phone={phone}
                 summary={`${b.cabin_name}, ${formatDate(b.check_in)} al ${formatDate(b.check_out)}`}
                 amountText={linkAmount}
+                via={via}
                 hold={b.status === 'pending'}
                 busy={busy}
                 onEmail={
@@ -231,6 +278,7 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
                       <span className="font-semibold">{KIND[p.kind] ?? 'Pago'}</span>
                       <span className="text-muted"> · {METHOD(p.method)} · {p.paid_at ? new Date(p.paid_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''}</span>
                       {p.method === 'paypal' && p.note && <span className="text-muted"> · {p.note}</span>}
+                      {p.receipt_path && <> · <a href={`/admin/comprobantes/${p.id}`} target="_blank" rel="noreferrer" className="text-amber underline underline-offset-2">comprobante</a></>}
                       {p.refunded > 0 && <span className="text-amber-light"> · devuelto {formatCLP(p.refunded)}</span>}
                     </span>
                     <span className={`font-semibold tabular-nums ${p.amount < 0 ? 'text-amber-light' : 'text-[#A7E3BC]'}`}>{formatCLP(p.amount)}</span>
@@ -238,14 +286,17 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
                 ))}
             </ul>
           )}
-          {active && !payMode && (
+          {active && !payMode && !review && (
             <div className="flex flex-wrap gap-2">
               {balance > 0 && (
-                <button type="button" disabled={busy} onClick={() => act(() => setPaymentAction(b.id, b.total, b.payment_method || 'transferencia'))} className={cls.btnSm}>
+                <button type="button" disabled={busy} onClick={() => {
+                  const by = via ?? (b.payment_method || 'transferencia')
+                  if (!mails || window.confirm(`¿Marcar como pagada (${METHOD(by)})? Le llegará el correo de pago recibido a ${email}.`)) act(() => setPaymentAction(b.id, b.total, by))
+                }} className={cls.btnSm}>
                   Marcar pagada ({formatCLP(balance)})
                 </button>
               )}
-              <button type="button" onClick={() => setPayMode(true)} className={cls.ghostSm}>Registrar abono / corregir</button>
+              <button type="button" onClick={() => { setAmount(String(b.amount_paid || '')); setMethod(via ?? (b.payment_method || 'transferencia')); setPayMode(true) }} className={cls.ghostSm}>Registrar abono / corregir</button>
             </div>
           )}
           {payMode && (
@@ -255,6 +306,7 @@ export function BookingDetail({ booking: b, onClose }: { booking: AdminBooking; 
                 <input value={amount ? formatCLP(toInt(amount)).replace('$', '').trim() : ''} onChange={(e) => setAmount(String(toInt(e.target.value)))} inputMode="numeric" className={cls.input} />
               </label>
               <Segmented ariaLabel="Medio de pago" value={method} onChange={setMethod} options={PAYMENT_METHODS.map((m) => ({ id: m.id, label: m.label }))} />
+              {mails && toInt(amount) > b.amount_paid && <p className="text-xs text-muted">Al guardar, le llega el correo de pago recibido a {email}.</p>}
               <div className="flex gap-2">
                 <button type="button" disabled={busy} onClick={async () => { const r = await act(() => setPaymentAction(b.id, toInt(amount), method)); if (r.ok) setPayMode(false) }} className={cls.btnSm}>Guardar pago</button>
                 <button type="button" onClick={() => setPayMode(false)} className={cls.ghostSm}>Cancelar</button>

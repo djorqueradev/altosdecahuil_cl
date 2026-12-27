@@ -71,7 +71,9 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
       .eq('is_reservation', true)
       .gte('end_date', minDate)
     const otherRes = new Set((others ?? []).map((o) => `${o.start_date}|${o.end_date}`))
-    const isRes = (e: (typeof events)[number]) => isReservationEvent(feed.channel, e.summary, e.start, e.end) && !otherRes.has(`${e.start}|${e.end}`)
+    // Si en el panel le pusieron huésped a un cierre, es una reserva de verdad: bloquea la web y el otro canal.
+    const withGuest = await relinkChannelGuests(feed, events, minDate)
+    const isRes = (e: (typeof events)[number]) => (isReservationEvent(feed.channel, e.summary, e.start, e.end) || withGuest.has(e.uid)) && !otherRes.has(`${e.start}|${e.end}`)
 
     // Reservas que aparecen por primera vez (no en la primera lectura del calendario): aviso al celular.
     let fresh: typeof events = []
@@ -122,6 +124,30 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
   } finally {
     if (locked) await db.from('channel_feeds').update({ sync_lock_until: null }).eq('id', feed.id)
   }
+}
+
+/**
+ * Datos de huéspedes puestos en el panel (channel_guests): devuelve los uid que tienen huésped.
+ * Los canales a veces cambian el uid o las fechas de un evento; aquí se vuelve a enlazar para no perder los datos.
+ */
+async function relinkChannelGuests(feed: Feed, events: { uid: string; start: string; end: string }[], minDate: string): Promise<Set<string>> {
+  const db = supabaseAdmin()
+  const { data, error } = await db.from('channel_guests').select('id, uid, start_date, end_date').eq('cabin_id', feed.cabin_id).eq('channel', feed.channel).gte('end_date', minDate)
+  if (error || !data?.length) return new Set() // (o falta correr el SQL)
+  const byUid = new Map(events.map((e) => [e.uid, e]))
+  const linked = new Set(data.filter((g) => byUid.has(g.uid)).map((g) => g.uid as string))
+  for (const g of data) {
+    const same = byUid.get(g.uid)
+    if (same) {
+      if (same.start !== g.start_date || same.end !== g.end_date) await db.from('channel_guests').update({ start_date: same.start, end_date: same.end }).eq('id', g.id)
+      continue
+    }
+    const moved = events.find((e) => e.start === g.start_date && e.end === g.end_date && !linked.has(e.uid))
+    if (!moved) continue
+    const { error: upErr } = await db.from('channel_guests').update({ uid: moved.uid }).eq('id', g.id)
+    if (!upErr) linked.add(moved.uid)
+  }
+  return linked
 }
 
 /** Sincroniza los calendarios de Booking/Airbnb (de una cabaña o de todas). */

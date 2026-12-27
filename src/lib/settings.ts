@@ -36,6 +36,13 @@ export type Settings = {
   /** Recarga de DIRECTV que se propone por defecto. */
   tv_default_days: number
   tv_default_amount: number
+  /** Cuenta para recibir transferencias (se le muestra al huésped en su página de pago). */
+  transfer_bank: string
+  transfer_account_type: string
+  transfer_account_number: string
+  transfer_holder: string
+  transfer_rut: string
+  transfer_email: string
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -65,6 +72,12 @@ export const DEFAULT_SETTINGS: Settings = {
   notice_hour: 9,
   tv_default_days: 5,
   tv_default_amount: 5000,
+  transfer_bank: '',
+  transfer_account_type: '',
+  transfer_account_number: '',
+  transfer_holder: '',
+  transfer_rut: '',
+  transfer_email: '',
 }
 
 /** Configuración del negocio editable desde el panel (una sola fila). */

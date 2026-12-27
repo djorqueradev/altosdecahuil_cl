@@ -7,18 +7,20 @@ import { requireAdmin } from '@/lib/admin-auth'
 import { getBusyRanges, getQuote } from '@/lib/data'
 import { addDays, diffDays, formatDateShort, isISODate } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { isEmail, resendConfirmation, sendBookingCancelled, sendBookingConfirmed, sendEmail, sendPaymentLink } from '@/lib/email'
+import { isEmail, resendConfirmation, sendBookingCancelled, sendBookingConfirmed, sendEmail, sendPaymentLink, sendPaymentReceived } from '@/lib/email'
 import { renderTemplate, TEMPLATES, type TemplateId } from '@/lib/emails/templates'
 import { env } from '@/lib/env'
 import { getSettings } from '@/lib/settings'
-import { listPayments, logManualPayment, type Payment } from '@/lib/payments'
+import { listPayments, logManualPayment, paypalClientId, receiptInReview, RECEIPTS_BUCKET, reviewReceipt, type Payment } from '@/lib/payments'
+import { isPayVia, transferReady } from '@/lib/pay-via'
 import { GUEST_TBD } from '@/lib/guests'
 import { sampleBooking } from '@/lib/emails/sample'
 import type { Booking } from '@/lib/types'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { supabaseServer } from '@/lib/supabase/server'
 import { syncChannels } from '@/lib/sync'
-import { BLOCK_CATEGORIES, type ActionResult, type BlockCategory, type BlockGuest } from './_components/model'
+import { toAdminBooking } from './_lib/queries'
+import { BLOCK_CATEGORIES, CHANNEL_NAME, type ActionResult, type AdminBooking, type BlockCategory, type BlockGuest } from './_components/model'
 
 const fail = (error: string): ActionResult => ({ ok: false, error })
 const done = (message?: string, id?: string): ActionResult => {
@@ -95,7 +97,8 @@ const NewBooking = z.object({
   sendEmail: z.boolean().default(false),
   total: z.number().int().min(0),
   amountPaid: z.number().int().min(0),
-  paymentMethod: z.string().trim().default(''),
+  /** Con qué pagó o va a pagar. */
+  payVia: z.string().refine(isPayVia, 'Elige el medio de pago'),
   notes: z.string().trim().default(''),
   /** Link de pago: la reserva queda apartada hasta que pague (abono o total). */
   payLink: z.boolean().default(false),
@@ -112,14 +115,20 @@ export async function createManualBookingAction(input: z.input<typeof NewBooking
   if (m.checkOut <= m.checkIn) return fail('La salida debe ser después de la llegada.')
   const guestFills = m.payLink && m.guestFills
   if (!guestFills && !m.firstName) return fail('Escribe el nombre del huésped')
+  const st = await getSettings()
+  if (m.payLink && m.total <= 0) return fail('Escribe el total para poder generar el link de pago.')
+  if (m.payLink && m.payVia === 'transferencia' && !transferReady(st)) return fail('Primero agrega los datos de tu cuenta en Configuración → Transferencias.')
+  if (m.payLink && m.payVia === 'paypal' && !(await paypalClientId())) return fail('PayPal no está activado. Actívalo en Configuración o elige otro medio.')
+  if (m.payLink && !['transferencia', 'mercadopago', 'paypal'].includes(m.payVia)) return fail('Con link se puede pagar por transferencia, Mercado Pago o PayPal.')
   const db = supabaseAdmin()
   const { data: busy } = await db.rpc('cabin_busy_ranges', { p_cabin: m.cabinId, p_from: m.checkIn, p_to: m.checkOut })
   if (busy && busy.length) return fail('Esas fechas ya están ocupadas en esa cabaña.')
   // Intentos vencidos sin pagar siguen "pendientes" hasta la limpieza: los cerramos para que no choquen.
   await db.from('bookings').update({ status: 'expired' }).eq('cabin_id', m.cabinId).eq('status', 'pending').lte('expires_at', new Date().toISOString())
   const nights = diffDays(m.checkIn, m.checkOut)
-  const link = m.payLink && m.total > 0
-  const hours = Math.min(168, Math.max(1, (await getSettings()).payment_link_hours || 24))
+  const link = m.payLink
+  const hours = Math.min(168, Math.max(1, st.payment_link_hours || 24))
+  const paid = link ? 0 : Math.min(m.amountPaid, m.total)
   const deposit = link && m.depositAmount && m.depositAmount > 0 && m.depositAmount < m.total ? m.depositAmount : null
   const { data, error } = await db
     .from('bookings')
@@ -137,11 +146,11 @@ export async function createManualBookingAction(input: z.input<typeof NewBooking
       subtotal: m.total,
       cleaning_fee: 0,
       total: m.total,
-      amount_paid: link ? 0 : Math.min(m.amountPaid, m.total),
-      payment_method: link ? null : m.paymentMethod || null,
+      amount_paid: paid,
+      payment_method: paid > 0 ? m.payVia : null,
       status: link ? 'pending' : 'confirmed',
       source: 'manual',
-      paid_at: !link && m.amountPaid > 0 ? new Date().toISOString() : null,
+      paid_at: paid > 0 ? new Date().toISOString() : null,
       send_emails: link ? isEmail(m.email) : m.sendEmail && isEmail(m.email),
       ...(link ? { expires_at: new Date(Date.now() + hours * 3600_000).toISOString(), ...(deposit ? { deposit_amount: deposit } : {}) } : {}),
     })
@@ -151,6 +160,9 @@ export async function createManualBookingAction(input: z.input<typeof NewBooking
     if (error.message.includes('deposit_amount')) return fail('Falta actualizar la base de datos para los links de pago (corre el SQL de pagos en Supabase).')
     return fail(error.message.includes('bookings_no_overlap') ? 'Esas fechas ya están ocupadas.' : error.message)
   }
+  // Aparte: si todavía no se corre el SQL de transferencias, la reserva igual se crea.
+  const { error: viaErr } = await db.from('bookings').update({ pay_via: m.payVia }).eq('id', data.id)
+  const booking = { ...data, pay_via: viaErr ? null : m.payVia } as Booking
   if (link) {
     let sent = ''
     if (m.sendEmail && isEmail(m.email)) {
@@ -159,11 +171,12 @@ export async function createManualBookingAction(input: z.input<typeof NewBooking
     }
     return done(`Reserva ${data.code} apartada por ${hours} h esperando el pago.${sent}`, data.id)
   }
-  if (!link && m.amountPaid > 0) await logManualPayment(data.id, Math.min(m.amountPaid, m.total), m.paymentMethod)
+  if (paid > 0) await logManualPayment(data.id, paid, m.payVia)
   let note = ''
   if (m.sendEmail && isEmail(m.email)) {
-    await sendBookingConfirmed(data as Booking, '').catch((e) => console.error(e))
-    note = ' Le enviamos la confirmación por correo.'
+    await sendBookingConfirmed(booking, '').catch((e) => console.error(e))
+    if (paid > 0) await sendPaymentReceived(booking, paid).catch((e) => console.error(e))
+    note = paid > 0 ? ' Le enviamos la confirmación y el pago recibido por correo.' : ' Le enviamos la confirmación por correo.'
   }
   return done(`Reserva ${data.code} creada.${note}`, data.id)
 }
@@ -183,25 +196,86 @@ export async function updateBookingAction(id: string, patch: z.input<typeof Patc
   await requireAdmin()
   const p = Patch.safeParse(patch)
   if (!p.success) return fail('Revisa los datos')
-  const { error } = await supabaseAdmin().from('bookings').update(p.data).eq('id', id)
+  const db = supabaseAdmin()
+  // Si recién ahora le ponen un correo, desde aquí en adelante recibe los correos de su reserva.
+  let addedEmail = false
+  if (isEmail(p.data.guest_email)) {
+    const { data: prev } = await db.from('bookings').select('guest_email').eq('id', id).maybeSingle()
+    addedEmail = !!prev && !isEmail(prev.guest_email)
+  }
+  const { error } = await db.from('bookings').update({ ...p.data, ...(addedEmail ? { send_emails: true } : {}) }).eq('id', id)
   if (error) return fail(error.message)
-  return done('Cambios guardados.')
+  return done(addedEmail ? 'Cambios guardados. Ahora le llegarán los correos de su reserva.' : 'Cambios guardados.')
 }
 
+/**
+ * Deja en `amountPaid` lo pagado en total. Si la reserva estaba apartada, el pago la confirma,
+ * y si subió lo pagado, al huésped le llegan los correos que correspondan.
+ */
 export async function setPaymentAction(id: string, amountPaid: number, method: string): Promise<ActionResult> {
   await requireAdmin()
   if (!Number.isFinite(amountPaid) || amountPaid < 0) return fail('Monto inválido')
   const db = supabaseAdmin()
-  const { data: b } = await db.from('bookings').select('total, amount_paid').eq('id', id).single()
+  const { data } = await db.from('bookings').select('*, cabins(name, slug)').eq('id', id).maybeSingle()
+  const b = data as (Booking & { cabins: { name: string; slug: string } | null }) | null
   if (!b) return fail('Reserva no encontrada')
+  if (b.status !== 'confirmed' && b.status !== 'pending') return fail('La reserva ya no está activa.')
   const amount = Math.min(Math.round(amountPaid), b.total)
-  await logManualPayment(id, amount - (b.amount_paid ?? 0), method)
-  const { error } = await db
+  const delta = amount - (b.amount_paid ?? 0)
+  if (delta > 0 && (await receiptInReview(id))) return fail('Hay un comprobante por revisar: apruébalo o recházalo primero, para no sumar el mismo pago dos veces.')
+  const confirms = b.status === 'pending' && amount > 0
+  const { data: up, error } = await db
     .from('bookings')
-    .update({ amount_paid: amount, payment_method: method || null, paid_at: amount > 0 ? new Date().toISOString() : null })
+    .update({
+      amount_paid: amount,
+      payment_method: method || null,
+      paid_at: amount > 0 ? new Date().toISOString() : null,
+      ...(confirms ? { status: 'confirmed', expires_at: null } : {}),
+    })
     .eq('id', id)
-  if (error) return fail(error.message)
-  return done(amount >= b.total ? 'Reserva marcada como pagada.' : 'Pago registrado.')
+    .eq('status', b.status)
+    .eq('amount_paid', b.amount_paid)
+    .select('*')
+    .maybeSingle()
+  if (error) return fail(error.message.includes('bookings_no_overlap') ? 'Esas fechas ya se ocuparon.' : error.message)
+  if (!up) return fail('La reserva cambió mientras tanto. Ábrela de nuevo y revisa el pago.')
+  await logManualPayment(id, delta, method)
+
+  const fresh = { ...(up as Booking), cabins: b.cabins }
+  let sent = false
+  if (delta > 0 && fresh.send_emails !== false && isEmail(fresh.guest_email)) {
+    if (confirms) await sendBookingConfirmed(fresh, b.cabins?.name ?? '').catch((e) => console.error(e))
+    sent = !!(await sendPaymentReceived(fresh, delta).catch(() => null))?.ok
+  }
+  const what = confirms ? 'Pago registrado y reserva confirmada.' : amount >= b.total ? 'Reserva marcada como pagada.' : 'Pago registrado.'
+  return done(`${what}${sent ? ' Le avisamos al huésped por correo.' : ''}`)
+}
+
+/** Cambia con qué va a pagar el huésped lo que falta (define qué ve en su página de pago). */
+export async function setPayViaAction(id: string, via: string): Promise<ActionResult> {
+  await requireAdmin()
+  if (!isPayVia(via)) return fail('Elige el medio de pago.')
+  if (via === 'transferencia' && !transferReady(await getSettings())) return fail('Primero agrega los datos de tu cuenta en Configuración → Transferencias.')
+  if (via === 'paypal' && !(await paypalClientId())) return fail('PayPal no está activado. Actívalo en Configuración o elige otro medio.')
+  const { error } = await supabaseAdmin().from('bookings').update({ pay_via: via }).eq('id', id)
+  if (error) return fail(missingColumn(error) ? MISSING_TRANSFER_SQL : error.message)
+  return done('Medio de pago actualizado.')
+}
+
+/** Aprueba (con el monto que llegó a la cuenta) o rechaza el comprobante de una transferencia. */
+export async function reviewReceiptAction(paymentId: string, input: { approve: true; amount: number } | { approve: false; reason: string }): Promise<ActionResult> {
+  await requireAdmin()
+  const r = await reviewReceipt(paymentId, input.approve ? { approve: true, amount: Math.round(Number(input.amount) || 0) } : { approve: false, reason: String(input.reason ?? '').trim().slice(0, 300) })
+  if ('error' in r) return fail(r.error)
+  const mail = isEmail(r.booking.guest_email) ? ' Le avisamos al huésped por correo.' : ''
+  return done(input.approve ? `Pago acreditado: la reserva está confirmada.${mail}` : `Comprobante rechazado.${mail}`)
+}
+
+/** Datos al día de una reserva (el detalle queda abierto después de cobrar, editar, etc.). */
+export async function getBookingAction(id: string): Promise<AdminBooking | null> {
+  await requireAdmin()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name)').eq('id', id).maybeSingle()
+  return data ? toAdminBooking(data) : null
 }
 
 export async function cancelBookingAction(id: string, notify = true): Promise<ActionResult> {
@@ -221,6 +295,8 @@ export async function deleteBookingAction(id: string): Promise<ActionResult> {
   if (b.status !== 'cancelled' && b.status !== 'expired') return fail('Solo se pueden eliminar reservas canceladas o no pagadas. Cancélala primero.')
   const { error } = await db.from('bookings').delete().eq('id', id).in('status', ['cancelled', 'expired'])
   if (error) return fail(error.message)
+  const { data: files } = await db.storage.from(RECEIPTS_BUCKET).list(id)
+  if (files?.length) await db.storage.from(RECEIPTS_BUCKET).remove(files.map((f) => `${id}/${f.name}`))
   return done(`Reserva ${b.code} eliminada.`)
 }
 
@@ -278,11 +354,11 @@ export async function resendConfirmationAction(id: string): Promise<ActionResult
   return done('Confirmación enviada al huésped.')
 }
 
-/** Valores por defecto del link de pago para el formulario de nueva reserva. */
-export async function getPaySettingsAction(): Promise<{ depositPercent: number; linkHours: number }> {
+/** Valores por defecto del cobro para el formulario de nueva reserva y el detalle. */
+export async function getPaySettingsAction(): Promise<{ depositPercent: number; linkHours: number; transferReady: boolean; paypalReady: boolean }> {
   await requireAdmin()
   const st = await getSettings()
-  return { depositPercent: st.deposit_percent || 50, linkHours: st.payment_link_hours || 24 }
+  return { depositPercent: st.deposit_percent || 50, linkHours: st.payment_link_hours || 24, transferReady: transferReady(st), paypalReady: !!(await paypalClientId()) }
 }
 
 /** Historial de pagos de una reserva (para el detalle en el panel). */
@@ -369,6 +445,7 @@ function blockColumns(input: BlockInput) {
 }
 
 const MISSING_SQL = 'Falta aplicar el SQL de avisos en Supabase (archivo 20261224120000_avisos.sql).'
+const MISSING_TRANSFER_SQL = 'Falta aplicar el SQL de transferencias en Supabase (archivo 20261227150000_transferencias.sql).'
 const missingColumn = (e: { message?: string; code?: string } | null) => !!e && (e.code === 'PGRST204' || e.code === '42703' || e.code === '42P01' || /column|does not exist|schema cache/i.test(e.message ?? ''))
 
 export async function createBlockAction(cabinIds: string[], start: string, end: string, input: BlockInput | string): Promise<ActionResult> {
@@ -393,6 +470,65 @@ export async function updateBlockAction(id: string, input: BlockInput): Promise<
   const { error } = await supabaseAdmin().from('blocks').update({ ...cols, updated_at: new Date().toISOString() }).eq('id', id)
   if (error) return fail(missingColumn(error) ? MISSING_SQL : error.message)
   return done('Datos guardados.')
+}
+
+// ---------------------------------------------------------------- Huéspedes de Airbnb/Booking
+async function channelEvent(eventId: string) {
+  const { data } = await supabaseAdmin().from('external_events').select('id, cabin_id, channel, uid, start_date, end_date, is_reservation').eq('id', eventId).maybeSingle()
+  return data
+}
+
+/** Guarda los datos del huésped de un evento de Airbnb/Booking. Un cierre con huésped pasa a ser una reserva. */
+export async function saveChannelGuestAction(eventId: string, guest: BlockGuest): Promise<ActionResult> {
+  await requireAdmin()
+  const g = blockColumns({ category: 'reserva', reason: '', guest })
+  if (!g.guest_name) return fail('Escribe el nombre del huésped.')
+  const db = supabaseAdmin()
+  const e = await channelEvent(eventId)
+  if (!e) return fail('Esas fechas ya no vienen en el calendario del canal. Sincroniza y revisa.')
+  if (!e.is_reservation) {
+    // Un canal devuelve como cierre las reservas del otro: ahí el huésped va en la reserva original.
+    const { data: other } = await db.from('external_events').select('channel').eq('cabin_id', e.cabin_id).neq('channel', e.channel).eq('is_reservation', true).eq('start_date', e.start_date).eq('end_date', e.end_date).limit(1).maybeSingle()
+    if (other) return fail(`Estas fechas son la reserva de ${CHANNEL_NAME[other.channel as keyof typeof CHANNEL_NAME]}: agrega ahí los datos del huésped.`)
+    const { data: busy } = await db.from('bookings').select('code').eq('cabin_id', e.cabin_id).eq('status', 'confirmed').lt('check_in', e.end_date).gt('check_out', e.start_date).limit(1).maybeSingle()
+    if (busy) return fail(`En esas fechas ya está la reserva ${busy.code}: el cierre del canal es por ella.`)
+  }
+  const { error } = await db.from('channel_guests').upsert(
+    {
+      cabin_id: e.cabin_id,
+      channel: e.channel,
+      uid: e.uid,
+      start_date: e.start_date,
+      end_date: e.end_date,
+      guest_name: g.guest_name,
+      guest_phone: g.guest_phone,
+      guest_email: g.guest_email,
+      guests: g.guests,
+      arrival_time: g.arrival_time,
+      total: g.total,
+      amount_paid: g.amount_paid,
+      notes: g.notes,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'cabin_id,channel,uid' },
+  )
+  if (error) return fail(missingColumn(error) || error.code === 'PGRST205' ? MISSING_TRANSFER_SQL : error.message)
+  if (!e.is_reservation) {
+    const { error: upErr } = await db.from('external_events').update({ is_reservation: true }).eq('id', e.id)
+    if (upErr) return fail(upErr.message)
+    return done('Datos guardados. Esas noches ahora cuentan como reserva y bloquean la web.')
+  }
+  return done('Datos del huésped guardados.')
+}
+
+/** Borra los datos del huésped; el evento vuelve a ser lo que diga el canal en la próxima sincronización. */
+export async function clearChannelGuestAction(eventId: string): Promise<ActionResult> {
+  await requireAdmin()
+  const e = await channelEvent(eventId)
+  if (!e) return fail('Esas fechas ya no vienen en el calendario del canal.')
+  const { error } = await supabaseAdmin().from('channel_guests').delete().eq('cabin_id', e.cabin_id).eq('channel', e.channel).eq('uid', e.uid)
+  if (error) return fail(error.message)
+  return done('Datos del huésped borrados.')
 }
 
 export async function deleteBlockAction(id: string): Promise<ActionResult> {
@@ -555,6 +691,13 @@ export async function saveSettingsAction(fd: FormData) {
       .update({ paypal_enabled: fd.get('paypal_enabled') === 'on', paypal_surcharge_percent: Math.min(30, Math.max(0, int(fd, 'paypal_surcharge_percent'))) })
       .eq('id', 1)
     if (e3) back('/admin/configuracion', { error: 'Lo demás se guardó, pero falta correr el SQL de PayPal en Supabase.' })
+  }
+  if (fd.has('transfer_bank')) {
+    const { error: e4 } = await supabaseAdmin()
+      .from('settings')
+      .update(Object.fromEntries(['transfer_bank', 'transfer_account_type', 'transfer_account_number', 'transfer_holder', 'transfer_rut', 'transfer_email'].map((k) => [k, str(fd, k).slice(0, 120)])))
+      .eq('id', 1)
+    if (e4) back('/admin/configuracion', { error: `Lo demás se guardó. ${missingColumn(e4) ? MISSING_TRANSFER_SQL : e4.message}` })
   }
   revalidatePath('/', 'layout')
   back('/admin/configuracion', { ok: 'Configuración guardada.' })

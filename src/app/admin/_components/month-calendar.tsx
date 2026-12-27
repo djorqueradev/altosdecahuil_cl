@@ -232,9 +232,9 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
     income += Math.round((b.total * diffDays(s, e)) / n)
     if (b.check_in >= month && b.check_in < monthEnd) toCollect += Math.max(0, b.total - b.amount_paid)
   }
-  // Reservas por fuera (bloqueos con datos del cliente)
+  // Reservas por fuera y de Airbnb/Booking con datos puestos en el panel
   for (const it of monthStays) {
-    if (it.kind !== 'offline' || !it.guest?.total) continue
+    if (!it.guest?.total) continue
     const n = Math.max(1, diffDays(it.start, it.end))
     const s = it.start > month ? it.start : month
     const e = it.end < monthEnd ? it.end : monthEnd
@@ -566,10 +566,10 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                         <span className="mt-0.5 block truncate text-xs text-muted">
                           {single ? '' : `${cabinName(it.cabinId)} · `}
                           {formatDateShort(it.start)} → {formatDateShort(it.end)} · {nightsOf(it.start, it.end)}
-                          {it.kind === 'offline' ? ` · ${it.guest?.guests ? `${it.guest.guests} pers. · ` : ''}${KIND_LABEL.offline}` : it.kind === 'block' || it.kind === 'closed' ? ` · ${KIND_LABEL[it.kind]}` : b ? ` · ${b.guests} ${b.guests === 1 ? 'huésped' : 'huéspedes'}` : ` · ${KIND_LABEL[it.kind]}`}
+                          {it.kind === 'offline' || it.guest ? ` · ${it.guest?.guests ? `${it.guest.guests} pers. · ` : ''}${KIND_LABEL[it.kind]}` : it.kind === 'block' || it.kind === 'closed' ? ` · ${KIND_LABEL[it.kind]}` : b ? ` · ${b.guests} ${b.guests === 1 ? 'huésped' : 'huéspedes'}` : ` · ${KIND_LABEL[it.kind]}`}
                         </span>
                       </span>
-                      {it.kind === 'offline' && !!it.guest?.total && (
+                      {!!it.guest?.total && (
                         <span className="shrink-0 text-right text-xs">
                           <span className="block font-semibold tabular-nums text-cream">{formatCLP(it.guest.total)}</span>
                           {it.guest.total > it.guest.paid ? <span className="text-amber-light">Saldo {formatCLP(it.guest.total - it.guest.paid)}</span> : <span className="text-[#9FD8B0]">Pagada</span>}
