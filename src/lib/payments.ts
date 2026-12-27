@@ -6,6 +6,7 @@ import { createPaymentOrder, orderIsPaid, refundOrder, type MPOrder } from '@/li
 import { formatCLP } from '@/lib/money'
 import { payViaOf, transferReady } from '@/lib/pay-via'
 import { capturePayPalOrder, createPayPalOrder, getPayPalOrder, orderCapture, paypalConfigured, refundPayPalCapture, usdValue } from '@/lib/paypal'
+import { RECEIPT_ALERT } from '@/lib/receipts'
 import { getSettings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
@@ -399,8 +400,6 @@ export async function reconcilePayPal() {
 }
 
 /* ---------------- Transferencias con comprobante ---------------- */
-
-const RECEIPT_ALERT = 'Comprobante de transferencia por revisar'
 
 /**
  * El huésped subió el comprobante de una transferencia que todavía no está acreditada: queda en revisión

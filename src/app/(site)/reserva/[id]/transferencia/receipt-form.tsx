@@ -2,7 +2,6 @@
 
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { formatCLP } from '@/lib/money'
 import { RECEIPT_MAX_BYTES, RECEIPT_TYPES } from '@/lib/pay-via'
 import { ChoiceCards, type Choice } from '../pagar/pay-choices'
 import { prepareReceiptAction, sendReceiptAction } from './actions'
@@ -16,7 +15,6 @@ export function ReceiptForm({ bookingId, choices, initialKind, deadline }: { boo
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const current = choices.find((c) => c.kind === kind)
 
   function pick(f: File | undefined) {
     if (!f) return
@@ -32,18 +30,22 @@ export function ReceiptForm({ bookingId, choices, initialKind, deadline }: { boo
     if (!file) return setError('Adjunta el comprobante de tu transferencia.')
     setBusy(true)
     setError(null)
+    const stop = (message: string) => {
+      setError(message)
+      setBusy(false)
+    }
     try {
       const up = await prepareReceiptAction(bookingId, { type: file.type, size: file.size })
-      if ('error' in up) throw new Error(up.error)
+      if ('error' in up) return stop(up.error)
       const { supabaseBrowser } = await import('@/lib/supabase/browser')
       const { error: upErr } = await supabaseBrowser().storage.from('comprobantes').uploadToSignedUrl(up.path, up.token, file, { contentType: file.type })
-      if (upErr) throw new Error(RETRY)
+      if (upErr) return stop(RETRY)
       const r = await sendReceiptAction(bookingId, { path: up.path, name: file.name, kind })
-      if ('error' in r) throw new Error(r.error)
+      if ('error' in r) return stop(r.error)
       router.refresh()
-    } catch (err) {
-      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : RETRY)
-      setBusy(false)
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    } catch {
+      stop(RETRY)
     }
   }
 
@@ -60,7 +62,7 @@ export function ReceiptForm({ bookingId, choices, initialKind, deadline }: { boo
       </div>
       {error && <p role="alert" className="rounded-xl border border-[#e07a6a]/50 bg-[#e07a6a]/10 px-4 py-3 text-sm text-[#f3b9ae]">{error}</p>}
       <button type="submit" disabled={busy} className="fx-btn flex min-h-[56px] w-full items-center justify-center rounded-full bg-amber px-4 text-center text-[17px] font-bold text-amber-ink disabled:opacity-70">
-        {busy ? 'Enviando…' : current ? `Ya transferí ${formatCLP(current.amount)}: enviar comprobante` : 'Enviar comprobante'}
+        {busy ? 'Enviando…' : 'Enviar comprobante'}
       </button>
       {deadline && <p className="text-[14px] text-amber-light">Guardamos tus fechas hasta el {deadline}.</p>}
     </form>

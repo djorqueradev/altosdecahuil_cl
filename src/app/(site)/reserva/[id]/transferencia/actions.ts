@@ -2,7 +2,9 @@
 
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
+import { sendOwnerAlert } from '@/lib/email'
 import { GUEST_TBD } from '@/lib/guests'
+import { formatCLP } from '@/lib/money'
 import { payViaOf, RECEIPT_MAX_BYTES, RECEIPT_TYPES, transferReady } from '@/lib/pay-via'
 import { linkPayable, listPayments, paymentOptions, receiptInReview, RECEIPTS_BUCKET, submitReceipt } from '@/lib/payments'
 import { missingReceiptOf } from '@/lib/receipts'
@@ -60,12 +62,13 @@ export async function sendReceiptAction(id: string, input: { path: string; name:
   const [folder, file, ...rest] = path.split('/')
   if (folder !== b.id || rest.length || !/^[0-9a-f-]{36}\.(jpg|png|webp|pdf)$/.test(file ?? '')) return { error: RETRY }
   const db = supabaseAdmin()
-  const { data: exists } = await db.storage.from(RECEIPTS_BUCKET).exists(path)
-  if (!exists) return { error: RETRY }
+  const { error: missing } = await db.storage.from(RECEIPTS_BUCKET).info(path)
+  if (missing) return { error: RETRY }
 
   if (attach) {
     const { error } = await db.from('payments').update({ receipt_path: path, receipt_name: name, receipt_at: new Date().toISOString() }).eq('id', attach.id)
     if (error) return { error: RETRY }
+    await sendOwnerAlert(`${b.guest_first_name} adjuntó su comprobante (${b.code})`, `La reserva ya estaba pagada por transferencia (${formatCLP(b.amount_paid)}). El comprobante quedó en el detalle de la reserva, junto al pago.`, b).catch(() => null)
   } else {
     const { choices } = paymentOptions(b)
     const opt = choices.find((c) => c.kind === input.kind) ?? choices[0]

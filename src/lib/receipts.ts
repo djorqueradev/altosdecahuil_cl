@@ -1,6 +1,9 @@
 import type { Payment } from '@/lib/payments'
 import type { Booking } from '@/lib/types'
 
+/** Alerta de la reserva mientras hay un comprobante por revisar. */
+export const RECEIPT_ALERT = 'Comprobante de transferencia por revisar'
+
 /**
  * Reserva pagada completa por transferencia (registrada en el panel) sin ningún comprobante:
  * devuelve el pago al que hay que adjuntarlo, o null si no falta nada.

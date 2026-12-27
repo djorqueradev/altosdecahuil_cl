@@ -11,7 +11,7 @@ import { formatCLP } from '@/lib/money'
 import { cancelBookingAction, changeBookingDatesAction, deleteBookingAction, clearAlertAction, confirmHeldAction, extendHoldAction, getBookingAction, getPaymentsAction, getPaySettingsAction, resendConfirmationAction, sendPaymentLinkAction, setDepositAction, setPayViaAction, setPaymentAction, updateBookingAction } from '../actions'
 import type { Payment } from '@/lib/payments'
 import { payViaOf } from '@/lib/pay-via'
-import { missingReceiptOf } from '@/lib/receipts'
+import { missingReceiptOf, RECEIPT_ALERT } from '@/lib/receipts'
 import { PayLinkBox } from './pay-link-box'
 import { ReceiptReview } from './receipt-review'
 import { useAdmin } from './admin-provider'
@@ -122,7 +122,7 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
       }
     >
       <div className="flex flex-col gap-6">
-        {b.admin_alert && (
+        {b.admin_alert && !(review && b.admin_alert === RECEIPT_ALERT) && (
           <div role="alert" className="flex flex-col gap-2 rounded-xl border border-amber/40 bg-amber/10 p-3.5 text-sm text-amber-light">
             <p>⚠ {b.admin_alert}</p>
             <button type="button" disabled={busy} onClick={() => act(() => clearAlertAction(b.id))} className={`${cls.ghostSm} self-start`}>Marcar resuelta</button>

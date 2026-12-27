@@ -46,6 +46,8 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
       : null
   const paidFull = b.status === 'confirmed' && opt.due <= 0
   const balance = b.amount_paid > 0 && opt.due > 0
+  // Ya está confirmada: paga cuando quiera (el saldo, o todo si aún no abona).
+  const booked = b.status === 'confirmed' && opt.due > 0
   // Reserva creada con link desde el panel: el huésped revisa / completa sus datos y acepta las condiciones.
   const needsData = payable && b.status === 'pending' && b.source === 'manual'
   const clean = (v: string | null | undefined) => (v && v !== '-' && v !== GUEST_TBD ? v : '')
@@ -62,7 +64,7 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
         <div>
           <p className="text-[12px] font-semibold uppercase tracking-[3px] text-amber">{balance ? 'Saldo de tu reserva' : paidFull ? 'Reserva pagada' : 'Pagar mi reserva'}</p>
           <h1 className="mt-3 font-display text-[clamp(38px,4.4vw,56px)] font-medium leading-none">
-            {paidFull ? '¡Tu reserva está pagada!' : !payable ? 'Este link ya no está activo' : balance ? `Hola, ${b.guest_first_name}` : tbd ? 'Completa tu reserva' : `¡Ya casi, ${b.guest_first_name}!`}
+            {paidFull ? '¡Tu reserva está pagada!' : !payable ? 'Este link ya no está activo' : balance || booked ? `Hola, ${b.guest_first_name}` : tbd ? 'Completa tu reserva' : `¡Ya casi, ${b.guest_first_name}!`}
           </h1>
           <p className="mt-3 text-[16px] leading-relaxed text-sub">
             {paidFull
@@ -71,8 +73,8 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
                 ? b.status === 'cancelled'
                   ? 'Esta reserva fue cancelada.'
                   : 'El plazo para pagar terminó y las fechas se liberaron. Escríbenos y vemos si siguen disponibles.'
-                : balance
-                  ? `Puedes pagar el saldo ahora ${how}, o al llegar.`
+                : balance || booked
+                  ? `Puedes pagar ${balance ? 'el saldo' : 'tu reserva'} ahora ${how}, o al llegar.`
                   : needsData
                     ? `Te apartamos estas fechas. Completa tus datos y ${opt.deposit ? 'elige si dejas un abono o pagas el total' : `paga ${how}`}: la reserva queda confirmada ${transfer ? 'apenas validemos tu comprobante' : 'al instante'}.`
                     : opt.deposit

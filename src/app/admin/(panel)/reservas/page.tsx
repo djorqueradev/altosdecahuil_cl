@@ -73,7 +73,7 @@ export default async function ReservationsPage(props: PageProps<'/admin/reservas
         </div>
       </div>
       <BookingsTable bookings={rows} />
-      <p className="mt-4 text-xs text-muted">Las reservas de Booking y Airbnb se ven en el calendario; sus datos y pagos se gestionan en cada plataforma.</p>
+      <p className="mt-4 text-xs text-muted">Las reservas de Booking y Airbnb se ven en el calendario; ábrelas ahí para agregar los datos del huésped.</p>
     </>
   )
 }

@@ -19,6 +19,7 @@ sincronización de calendarios con **Booking.com** y **Airbnb** (iCal) y panel d
 
 - Al reservar, las fechas quedan apartadas 30 min (`pending`) mientras el huésped paga. Una restricción de exclusión en Postgres
   impide que dos reservas se crucen; antes de crear una se refrescan los calendarios de Booking/Airbnb de esa cabaña.
+- Transferencias: los datos de la cuenta se llenan en Panel → Configuración. El huésped los ve en `/reserva/[id]/transferencia`, sube ahí el comprobante (bucket privado `comprobantes`) y el pago se acredita al aprobarlo en el detalle de la reserva.
 - El pago se confirma por el webhook y también cuando el huésped vuelve desde Mercado Pago (lo que llegue primero).
 - Si un pago llega tarde y las fechas ya se ocuparon, la reserva queda con una **alerta** en el panel para reembolsar.
 
