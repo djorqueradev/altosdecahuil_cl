@@ -28,10 +28,11 @@ export function toAdminBooking(b: BookingRow): AdminBooking {
 export async function loadOccupancy(from: string, to: string) {
   const db = supabaseAdmin()
   const nowIso = new Date().toISOString()
-  const [bookings, blocks, external] = await Promise.all([
+  const [bookings, blocks, external, channelGuests] = await Promise.all([
     db.from('bookings').select('*, cabins(name)').in('status', ['confirmed', 'pending']).lt('check_in', to).gt('check_out', from).order('check_in'),
     loadBlocks(from, to),
     db.from('external_busy').select('id, cabin_id, channel, summary, start_date, end_date, orig_start, orig_end, is_reservation').lt('start_date', to).gt('end_date', from),
+    loadChannelGuests(from, to),
   ])
   const live = ((bookings.data ?? []) as BookingRow[]).filter((b) => b.status === 'confirmed' || (b.expires_at && b.expires_at > nowIso))
   const adminBookings = live.map(toAdminBooking)
@@ -67,10 +68,11 @@ export async function loadOccupancy(from: string, to: string) {
         return {
           key: `e-${e.id}-${e.start_date}`,
           kind: h.source,
+          guest: channelGuests.get(e.id),
           cabinId: e.cabin_id,
           start: e.start_date,
           end: e.end_date,
-          label: h.name || CHANNEL_NAME[h.source],
+          label: channelGuests.get(e.id)?.name || h.name || CHANNEL_NAME[h.source],
           channel: 'hospitable',
           eventId: e.id,
           code: h.code,
@@ -84,13 +86,39 @@ export async function loadOccupancy(from: string, to: string) {
         cabinId: e.cabin_id,
         start: e.start_date,
         end: e.end_date,
-        label: reservation ? CHANNEL_NAME[e.channel] : `Cerrado en ${CHANNEL_NAME[e.channel]}`,
+        guest: reservation ? channelGuests.get(e.id) : undefined,
+        label: reservation ? channelGuests.get(e.id)?.name || CHANNEL_NAME[e.channel] : `Cerrado en ${CHANNEL_NAME[e.channel]}`,
         channel: e.channel,
         eventId: e.id,
       }
     }),
   ]
   return { items, bookings: adminBookings }
+}
+
+/** Datos del huésped puestos en el panel a eventos de Airbnb/Booking, por id del evento (vacío si falta el SQL). */
+async function loadChannelGuests(from: string, to: string): Promise<Map<string, BlockGuest>> {
+  const db = supabaseAdmin()
+  const out = new Map<string, BlockGuest>()
+  const { data, error } = await db.from('channel_guests').select('*').lt('start_date', to).gt('end_date', from)
+  if (error || !data?.length) return out
+  const { data: events } = await db.from('external_events').select('id, cabin_id, channel, uid').in('uid', data.map((g) => g.uid))
+  for (const e of events ?? []) {
+    const g = data.find((x) => x.uid === e.uid && x.cabin_id === e.cabin_id && x.channel === e.channel)
+    if (!g) continue
+    out.set(e.id, {
+      name: g.guest_name,
+      phone: g.guest_phone ?? '',
+      email: g.guest_email ?? '',
+      guests: g.guests ?? null,
+      channel: '',
+      arrivalTime: g.arrival_time ?? '',
+      total: g.total ?? 0,
+      paid: g.amount_paid ?? 0,
+      notes: g.notes ?? '',
+    })
+  }
+  return out
 }
 
 export type BlockRow = { id: string; cabin_id: string; start_date: string; end_date: string; reason: string; category: BlockCategory; guest?: BlockGuest }

@@ -18,7 +18,7 @@ import type { Booking } from '@/lib/types'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { supabaseServer } from '@/lib/supabase/server'
 import { syncChannels } from '@/lib/sync'
-import { BLOCK_CATEGORIES, type ActionResult, type BlockCategory, type BlockGuest } from './_components/model'
+import { BLOCK_CATEGORIES, CHANNEL_NAME, type ActionResult, type BlockCategory, type BlockGuest } from './_components/model'
 
 const fail = (error: string): ActionResult => ({ ok: false, error })
 const done = (message?: string, id?: string): ActionResult => {
@@ -369,6 +369,7 @@ function blockColumns(input: BlockInput) {
 }
 
 const MISSING_SQL = 'Falta aplicar el SQL de avisos en Supabase (archivo 20261224120000_avisos.sql).'
+const MISSING_TRANSFER_SQL = 'Falta aplicar el SQL de transferencias en Supabase (archivo 20261227150000_transferencias.sql).'
 const missingColumn = (e: { message?: string; code?: string } | null) => !!e && (e.code === 'PGRST204' || e.code === '42703' || e.code === '42P01' || /column|does not exist|schema cache/i.test(e.message ?? ''))
 
 export async function createBlockAction(cabinIds: string[], start: string, end: string, input: BlockInput | string): Promise<ActionResult> {
@@ -393,6 +394,65 @@ export async function updateBlockAction(id: string, input: BlockInput): Promise<
   const { error } = await supabaseAdmin().from('blocks').update({ ...cols, updated_at: new Date().toISOString() }).eq('id', id)
   if (error) return fail(missingColumn(error) ? MISSING_SQL : error.message)
   return done('Datos guardados.')
+}
+
+// ---------------------------------------------------------------- Huéspedes de Airbnb/Booking
+async function channelEvent(eventId: string) {
+  const { data } = await supabaseAdmin().from('external_events').select('id, cabin_id, channel, uid, start_date, end_date, is_reservation').eq('id', eventId).maybeSingle()
+  return data
+}
+
+/** Guarda los datos del huésped de un evento de Airbnb/Booking. Un cierre con huésped pasa a ser una reserva. */
+export async function saveChannelGuestAction(eventId: string, guest: BlockGuest): Promise<ActionResult> {
+  await requireAdmin()
+  const g = blockColumns({ category: 'reserva', reason: '', guest })
+  if (!g.guest_name) return fail('Escribe el nombre del huésped.')
+  const db = supabaseAdmin()
+  const e = await channelEvent(eventId)
+  if (!e) return fail('Esas fechas ya no vienen en el calendario del canal. Sincroniza y revisa.')
+  if (!e.is_reservation) {
+    // Un canal devuelve como cierre las reservas del otro: ahí el huésped va en la reserva original.
+    const { data: other } = await db.from('external_events').select('channel').eq('cabin_id', e.cabin_id).neq('channel', e.channel).eq('is_reservation', true).eq('start_date', e.start_date).eq('end_date', e.end_date).limit(1).maybeSingle()
+    if (other) return fail(`Estas fechas son la reserva de ${CHANNEL_NAME[other.channel as keyof typeof CHANNEL_NAME]}: agrega ahí los datos del huésped.`)
+    const { data: busy } = await db.from('bookings').select('code').eq('cabin_id', e.cabin_id).eq('status', 'confirmed').lt('check_in', e.end_date).gt('check_out', e.start_date).limit(1).maybeSingle()
+    if (busy) return fail(`En esas fechas ya está la reserva ${busy.code}: el cierre del canal es por ella.`)
+  }
+  const { error } = await db.from('channel_guests').upsert(
+    {
+      cabin_id: e.cabin_id,
+      channel: e.channel,
+      uid: e.uid,
+      start_date: e.start_date,
+      end_date: e.end_date,
+      guest_name: g.guest_name,
+      guest_phone: g.guest_phone,
+      guest_email: g.guest_email,
+      guests: g.guests,
+      arrival_time: g.arrival_time,
+      total: g.total,
+      amount_paid: g.amount_paid,
+      notes: g.notes,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'cabin_id,channel,uid' },
+  )
+  if (error) return fail(missingColumn(error) || error.code === 'PGRST205' ? MISSING_TRANSFER_SQL : error.message)
+  if (!e.is_reservation) {
+    const { error: upErr } = await db.from('external_events').update({ is_reservation: true }).eq('id', e.id)
+    if (upErr) return fail(upErr.message)
+    return done('Datos guardados. Esas noches ahora cuentan como reserva y bloquean la web.')
+  }
+  return done('Datos del huésped guardados.')
+}
+
+/** Borra los datos del huésped; el evento vuelve a ser lo que diga el canal en la próxima sincronización. */
+export async function clearChannelGuestAction(eventId: string): Promise<ActionResult> {
+  await requireAdmin()
+  const e = await channelEvent(eventId)
+  if (!e) return fail('Esas fechas ya no vienen en el calendario del canal.')
+  const { error } = await supabaseAdmin().from('channel_guests').delete().eq('cabin_id', e.cabin_id).eq('channel', e.channel).eq('uid', e.uid)
+  if (error) return fail(error.message)
+  return done('Datos del huésped borrados.')
 }
 
 export async function deleteBlockAction(id: string): Promise<ActionResult> {

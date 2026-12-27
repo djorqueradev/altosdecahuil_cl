@@ -49,6 +49,7 @@ export type CalItem = {
   reason?: string
   /** Solo bloqueos */
   category?: BlockCategory
+  /** Reservas por fuera y reservas de Airbnb/Booking con datos puestos en el panel */
   guest?: BlockGuest
   /** Solo eventos de Booking/Airbnb */
   channel?: 'booking' | 'airbnb' | 'hospitable'
