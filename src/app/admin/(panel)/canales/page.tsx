@@ -65,7 +65,7 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
         <p className="mb-2 font-semibold text-cream">Cómo funciona</p>
         <p>
           Airbnb y Booking se manejan como siempre, cada uno en su plataforma. Aquí solo se comparten las <strong className="text-cream">reservas</strong>:
-          una reserva en Airbnb, Booking o la web bloquea esas fechas en los demás. Los cierres manuales que hagas en una plataforma no se copian a las otras.
+          una reserva en Airbnb, Booking o la web bloquea esas fechas en los demás. Los cierres que hagas a mano en Airbnb no se copian a los demás; los de Booking sí (hasta 30 noches), porque no los distingue de una reserva. Para cerrar fechas en todos lados usa <strong className="text-cream">Bloquear fechas</strong>.
         </p>
         <p className="mt-2 font-semibold text-cream">Para conectar (una vez por cabaña y por canal):</p>
         <ol className="list-decimal space-y-1 pl-5">
@@ -99,9 +99,9 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
                     {feed && !ok && feed.last_status && <p className="text-xs text-[#F4B4AC]">{feed.last_status}</p>}
                     {feed && closedNights(c.id, ch.id) >= 30 && (
                       <p className="rounded-xl border border-amber/30 bg-amber/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-amber-light">
-                        ⚠ {ch.name} tiene <strong>cerradas {closedNights(c.id, ch.id)} de las próximas 90 noches</strong> de esta cabaña, sin que sean reservas. Eso también las cierra en la web
-                        {ch.id === 'booking' ? ' y en Airbnb' : ' y en Booking'}. Revisa la disponibilidad en {ch.name}
-                        {ch.id === 'booking' ? ' (habitaciones a la venta)' : ''} o ábrelas desde el{' '}
+                        ⚠ {ch.name} tiene <strong>cerradas {closedNights(c.id, ch.id)} de las próximas 90 noches</strong> de esta cabaña, sin que sean reservas. Eso no las cierra en la web
+                        {ch.id === 'booking' ? ' ni en Airbnb' : ' ni en Booking'}. Revisa la disponibilidad en {ch.name}
+                        {ch.id === 'booking' ? ' (habitaciones a la venta)' : ''} o bloquéalas desde el{' '}
                         <Link href={`/admin/calendario?vista=${c.slug}`} className="underline underline-offset-2">calendario</Link>.
                       </p>
                     )}

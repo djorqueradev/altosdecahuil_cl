@@ -56,6 +56,8 @@ export type CalItem = {
   /** Código de la reserva en Airbnb/Booking (viene por Hospitable) */
   code?: string
   eventId?: string
+  /** Calendario de esta cabaña en Airbnb/Booking */
+  channelUrl?: string
 }
 
 export const CHANNEL_NAME = { booking: 'Booking.com', airbnb: 'Airbnb', hospitable: 'Hospitable' } as const

@@ -1,4 +1,5 @@
 import 'server-only'
+import { channelCalendarUrl } from '@/lib/channel-links'
 import { diffDays } from '@/lib/dates'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
@@ -44,11 +45,12 @@ export function blockItem(k: BlockRow): CalItem {
 export async function loadOccupancy(from: string, to: string) {
   const db = supabaseAdmin()
   const nowIso = new Date().toISOString()
-  const [bookings, blocks, external, channelGuests] = await Promise.all([
+  const [bookings, blocks, external, channelGuests, feeds] = await Promise.all([
     db.from('bookings').select('*, cabins(name)').in('status', ['confirmed', 'pending']).lt('check_in', to).gt('check_out', from).order('check_in'),
     loadBlocks(from, to),
     db.from('external_busy').select('id, cabin_id, channel, summary, start_date, end_date, orig_start, orig_end, is_reservation').lt('start_date', to).gt('end_date', from),
     loadChannelGuests(from, to),
+    db.from('channel_feeds').select('cabin_id, channel, ical_url'),
   ])
   const live = ((bookings.data ?? []) as BookingRow[]).filter((b) => b.status === 'confirmed' || (b.expires_at && b.expires_at > nowIso))
   const adminBookings = live.map(toAdminBooking)
@@ -92,6 +94,7 @@ export async function loadOccupancy(from: string, to: string) {
         label: reservation ? channelGuests.get(e.id)?.name || CHANNEL_NAME[e.channel] : `Cerrado en ${CHANNEL_NAME[e.channel]}`,
         channel: e.channel,
         eventId: e.id,
+        channelUrl: channelCalendarUrl(e.channel, feeds.data?.find((f) => f.cabin_id === e.cabin_id && f.channel === e.channel)?.ical_url),
         code: reservation && e.channel === 'airbnb' ? e.summary?.match(/\((HM[A-Z0-9]+)\)$/)?.[1] : undefined,
       }
     }),

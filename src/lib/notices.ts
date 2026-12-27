@@ -1,9 +1,10 @@
 import 'server-only'
 import { cache } from 'react'
+import { channelCalendarUrl } from './channel-links'
 import { loadOccupancy } from '@/app/admin/_lib/queries'
 import { CHANNEL_NAME, KIND_LABEL, type CalItem } from '@/app/admin/_components/model'
 import { chileNowMinutes } from '@/app/admin/_components/cleaning'
-import { addDays, diffDays, formatDate, todayInChile } from './dates'
+import { addDays, diffDays, formatDate, formatDateShort, todayInChile } from './dates'
 import { formatCLP } from './money'
 import { getSettings } from './settings'
 import { supabaseAdmin } from './supabase/admin'
@@ -13,12 +14,13 @@ import { logError } from './errors'
 
 /**
  * Avisos del panel: llegadas que se acercan (web, manuales, por fuera, Airbnb, Booking)
- * y la recarga de DIRECTV cuando se acaba antes o durante una estadía.
+ * la recarga de DIRECTV cuando se acaba antes o durante una estadía,
+ * y las cabañas cerradas a mano en Airbnb que siguen a la venta en la web y en Booking.
  * Se ven en la campana del panel y los importantes llegan al celular (una sola vez cada uno).
  */
 export type Notice = {
   key: string
-  type: 'arrival' | 'block' | 'tv'
+  type: 'arrival' | 'block' | 'tv' | 'closed'
   tone: 'urgent' | 'warn' | 'info'
   /** Fecha del evento (para ordenar y agrupar). */
   date: string
@@ -27,7 +29,15 @@ export type Notice = {
   href: string
   /** Clave con la que se manda al celular; null = solo dentro del panel. */
   pushKey: string | null
+  /** Fechas para el botón "Bloquear" (noches incluidas). */
+  block?: { label: string; cabinId: string; firstNight: string; lastNight: string }
+  links?: { label: string; href: string; external?: boolean }[]
 }
+
+/** Cuánto mirar hacia adelante para los cierres de Airbnb. */
+const CLOSED_AHEAD = 365
+/** Al liberar una reserva, Airbnb la sigue mostrando cerrada unas horas: no se manda al celular antes de esto. */
+const CLOSED_PUSH_AFTER_MS = 3 * 3600_000
 
 const STAYS = new Set(['direct', 'manual', 'offline', 'booking', 'airbnb'])
 
@@ -52,6 +62,19 @@ function href(it: CalItem) {
   return `/admin/calendario?mes=${it.start.slice(0, 7)}${id ? `&reserva=${id}` : ''}`
 }
 
+/** Tramos de un cierre de Airbnb en que nada más ocupa la cabaña: ahí la web y Booking siguen vendiendo. */
+function openElsewhere(it: CalItem, items: CalItem[]) {
+  const taken = items.filter((x) => x.cabinId === it.cabinId && x.kind !== 'closed' && x.start < it.end && x.end > it.start)
+  const runs: { start: string; end: string }[] = []
+  for (let d = it.start; d < it.end; d = addDays(d, 1)) {
+    if (taken.some((x) => x.start <= d && x.end > d)) continue
+    const last = runs[runs.length - 1]
+    if (last?.end === d) last.end = addDays(d, 1)
+    else runs.push({ start: d, end: addDays(d, 1) })
+  }
+  return runs
+}
+
 /** Quién llega, en palabras ("Juan Pérez", "una reserva de Airbnb"). */
 function guestName(it: CalItem, names: Map<string, string>) {
   if (it.bookingId && names.get(it.bookingId)) return names.get(it.bookingId)!
@@ -69,10 +92,12 @@ export async function buildNotices(): Promise<Notice[]> {
   const settings = await getSettings()
   const days = Math.max(0, Math.min(7, settings.notice_days ?? 2))
   const horizon = addDays(today, Math.max(days, 1))
-  const [{ items, bookings }, tv, cabinsRes] = await Promise.all([
-    loadOccupancy(addDays(today, -30), addDays(horizon, 1)),
+  const [{ items, bookings }, tv, cabinsRes, feeds, seen] = await Promise.all([
+    loadOccupancy(addDays(today, -30), addDays(today, CLOSED_AHEAD)),
     loadTvRecharges(),
-    supabaseAdmin().from('cabins').select('id, name').eq('active', true).order('sort_order'),
+    supabaseAdmin().from('cabins').select('id, name, slug').eq('active', true).order('sort_order'),
+    supabaseAdmin().from('channel_feeds').select('cabin_id').eq('channel', 'booking'),
+    supabaseAdmin().from('external_events').select('id, first_seen_at').eq('channel', 'airbnb').eq('is_reservation', false).gt('end_date', today),
   ])
   const cabins = cabinsRes.data ?? []
   const cabinName = new Map(cabins.map((c) => [c.id, c.name as string]))
@@ -163,6 +188,48 @@ export async function buildNotices(): Promise<Notice[]> {
     }
   }
 
+  // Cerrada a mano en Airbnb y abierta en lo demás. Los cierres de más de 30 noches son la ventana de disponibilidad
+  // del anuncio, no un bloqueo puntual: esos se muestran en Booking / Airbnb.
+  for (const it of items) {
+    if (it.kind !== 'closed' || it.channel !== 'airbnb' || diffDays(it.start, it.end) > 30) continue
+    const cabin = cabins.find((c) => c.id === it.cabinId)
+    if (!cabin) continue
+    const since = seen.data?.find((e) => e.id === it.eventId)?.first_seen_at
+    for (const run of openElsewhere(it, items)) {
+      if (run.end <= addDays(today, 1)) continue // solo queda esta noche
+      const last = addDays(run.end, -1)
+      const n = diffDays(run.start, run.end)
+      const closedOnBooking = items.some((x) => x.kind === 'closed' && x.channel === 'booking' && x.cabinId === cabin.id && x.start < run.end && x.end > run.start)
+      const onBooking = !closedOnBooking && !!feeds.data?.some((f) => f.cabin_id === cabin.id)
+      const calendar = (c: { slug: string }, x: CalItem) => `/admin/calendario?mes=${run.start.slice(0, 7)}&vista=${c.slug}&reserva=${x.eventId}`
+      // Mismas fechas exactas ocupadas por Booking en otra cabaña: puede ser un cierre puesto en la cabaña equivocada.
+      const twin = items.find((x) => x.kind === 'booking' && !x.guest && x.cabinId !== cabin.id && x.start === it.start && x.end === it.end)
+      const twinCabin = twin && cabins.find((c) => c.id === twin.cabinId)
+      const key = `closed:${cabin.id}:${run.start}:${run.end}`
+      notices.push({
+        key,
+        type: 'closed',
+        tone: 'warn',
+        date: today,
+        title: `${cabin.name} está cerrada solo en Airbnb`,
+        body: [
+          n === 1 ? `Noche del ${formatDateShort(run.start)}.` : `Noches del ${formatDateShort(run.start)} al ${formatDateShort(last)} (${n}).`,
+          `En la web${onBooking ? ' y en Booking' : ''} sigue a la venta: bloquéala aquí, o ábrela en Airbnb si fue un error.`,
+          twinCabin ? `Ojo: en las mismas fechas Booking tiene ocupada la ${twinCabin.name}. Revisa que no se hayan equivocado de cabaña.` : '',
+        ].filter(Boolean).join(' '),
+        href: calendar(cabin, it),
+        pushKey: since && Date.now() - Date.parse(since) >= CLOSED_PUSH_AFTER_MS ? key : null,
+        block: { label: `Bloquear ${cabin.name}`, cabinId: cabin.id, firstNight: run.start < today ? today : run.start, lastNight: last },
+        links: [
+          { label: `${cabin.name} en Airbnb`, href: it.channelUrl ?? channelCalendarUrl('airbnb'), external: true },
+          { label: `${cabin.name} en el calendario`, href: calendar(cabin, it) },
+          ...(twin && twinCabin ? [{ label: `${twinCabin.name} en el calendario`, href: calendar(twinCabin, twin) }] : []),
+          ...(onBooking || twin ? [{ label: 'Booking', href: channelCalendarUrl('booking'), external: true }] : []),
+        ],
+      })
+    }
+  }
+
   const rank = { urgent: 0, warn: 1, info: 2 }
   return notices.sort((a, b) => a.date.localeCompare(b.date) || rank[a.tone] - rank[b.tone] || (a.type === 'tv' ? -1 : 1))
 }
@@ -191,10 +258,11 @@ export async function sendDueNotices() {
   if (!toSend.length) return 0
   if (toSend.length > 3) {
     const tv = toSend.filter((n) => n.type === 'tv')
+    const closed = toSend.filter((n) => n.type === 'closed')
     const arr = toSend.filter((n) => n.type === 'arrival')
     await notifyAdmins({
       title: `${toSend.length} avisos para los próximos días`,
-      body: [...tv.map((n) => n.title), ...arr.map((n) => n.title)].slice(0, 5).join(' · '),
+      body: [...closed.map((n) => n.title), ...tv.map((n) => n.title), ...arr.map((n) => n.title)].slice(0, 5).join(' · '),
       url: '/admin?avisos=1',
       tag: 'avisos',
     })
