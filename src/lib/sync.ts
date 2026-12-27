@@ -20,6 +20,15 @@ function isReservationEvent(channel: Feed['channel'], summary: string, start: st
   return true
 }
 
+/**
+ * Airbnb no manda el nombre del huésped, pero sí el enlace a la reserva en la descripción.
+ * Guardamos su código junto al título ("Reserved (HMABC12345)"), igual que hace Hospitable.
+ */
+function eventSummary(channel: Feed['channel'], e: { summary: string; description?: string }) {
+  const code = channel === 'airbnb' ? e.description?.match(/\/reservations\/details\/(HM[A-Z0-9]+)/i)?.[1] : undefined
+  return code ? `${e.summary.slice(0, 150)} (${code.toUpperCase()})` : e.summary.slice(0, 200)
+}
+
 async function syncFeed(feed: Feed): Promise<SyncResult> {
   const db = supabaseAdmin()
   const startedAt = new Date().toISOString()
@@ -93,7 +102,7 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
           uid: e.uid,
           start_date: e.start,
           end_date: e.end,
-          summary: e.summary.slice(0, 200),
+          summary: eventSummary(feed.channel, e),
           is_reservation: isRes(e),
           last_seen_at: startedAt,
         })),

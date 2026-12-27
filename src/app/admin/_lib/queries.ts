@@ -90,6 +90,7 @@ export async function loadOccupancy(from: string, to: string) {
         label: reservation ? channelGuests.get(e.id)?.name || CHANNEL_NAME[e.channel] : `Cerrado en ${CHANNEL_NAME[e.channel]}`,
         channel: e.channel,
         eventId: e.id,
+        code: reservation && e.channel === 'airbnb' ? e.summary?.match(/\((HM[A-Z0-9]+)\)$/)?.[1] : undefined,
       }
     }),
   ]
