@@ -37,6 +37,7 @@ export function parseICS(text: string): ICalEvent[] {
           start: cur.start,
           end,
           summary: cur.summary || '',
+          description: cur.description,
         })
       }
       cur = null
@@ -51,6 +52,7 @@ export function parseICS(text: string): ICalEvent[] {
     else if (name === 'DTSTART') cur.start = toISODate(value) ?? undefined
     else if (name === 'DTEND') cur.end = toISODate(value) ?? undefined
     else if (name === 'SUMMARY') cur.summary = unescapeText(value)
+    else if (name === 'DESCRIPTION') cur.description = unescapeText(value)
   }
   return events
 }

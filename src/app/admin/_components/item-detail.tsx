@@ -177,6 +177,7 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
   const isClosed = item.kind === 'closed'
   const viaHospitable = item.channel === 'hospitable'
   const channel = item.channel && !viaHospitable ? CHANNEL_NAME[item.channel] : KIND_LABEL[item.kind]
+  const airbnbUrl = item.channel === 'airbnb' && item.code ? `${CHANNEL_LINK.airbnb}/details/${item.code}` : undefined
   const canAddGuest = !isBlock && !!item.eventId
   const nightLabels = (isBlock && !isOffline) || isClosed
   const title = isOffline ? 'Reserva por fuera' : isBlock ? 'Fechas bloqueadas' : isClosed ? `Cerrado en ${channel}` : `Reserva de ${channel}`
@@ -189,12 +190,8 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
           <div><p className="text-xs text-muted">{nightLabels ? 'Última noche' : 'Salida'}</p><p className="mt-0.5 font-semibold">{formatDate(nightLabels ? addDays(item.end, -1) : item.end)}</p></div>
           <div><p className="text-xs text-muted">Noches</p><p className="mt-0.5 font-semibold">{nights}</p></div>
           {isBlock && !isOffline && <div><p className="text-xs text-muted">Motivo</p><p className="mt-0.5 font-semibold">{BLOCK_CATEGORIES.find((c) => c.id === item.category && c.id !== 'otro')?.label ?? item.reason}{item.category && item.category !== 'otro' && item.reason && !BLOCK_CATEGORIES.some((c) => c.label === item.reason) ? ` · ${item.reason}` : ''}</p></div>}
-          {viaHospitable && (
-            <>
-              <div className="col-span-2"><p className="text-xs text-muted">Huésped</p><p className="mt-0.5 font-semibold">{item.label}</p></div>
-              {item.code && <div className="col-span-2"><p className="text-xs text-muted">Código en {channel}</p><p className="mt-0.5 font-semibold tracking-wide">{item.code}</p></div>}
-            </>
-          )}
+          {viaHospitable && <div className="col-span-2"><p className="text-xs text-muted">Huésped</p><p className="mt-0.5 font-semibold">{item.label}</p></div>}
+          {item.code && <div className="col-span-2"><p className="text-xs text-muted">Código en {channel}</p><p className="mt-0.5 font-semibold tracking-wide">{item.code}</p></div>}
         </section>
 
         {isOffline && !editing && (item.guest?.name || item.guest?.phone ? <GuestCard g={item.guest} /> : (
@@ -258,9 +255,11 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
             <p className="text-sm leading-relaxed text-sub">
               {viaHospitable
                 ? `Reserva hecha en ${channel}. Los mensajes con el huésped y el detalle del pago están en Hospitable.`
+                : airbnbUrl
+                ? `Airbnb no nos manda el nombre del huésped. Abre la reserva allá y ${item.guest ? 'revisa sus datos y mensajes.' : 'cópialo aquí con «Agregar datos del huésped».'}`
                 : `Esta reserva viene del calendario de ${channel}, que solo nos informa las fechas. Los mensajes y el pago se ven allá; los datos del huésped los puedes agregar aquí.`}
             </p>
-            <a href={CHANNEL_LINK[item.channel ?? item.kind]} target="_blank" rel="noreferrer" className={`${cls.btnSm} self-start`}>Abrir {viaHospitable ? 'Hospitable' : channel} ↗</a>
+            <a href={airbnbUrl ?? CHANNEL_LINK[item.channel ?? item.kind]} target="_blank" rel="noreferrer" className={`${cls.btnSm} self-start`}>Abrir {airbnbUrl ? 'esta reserva en Airbnb' : viaHospitable ? 'Hospitable' : channel} ↗</a>
             {item.channel === 'booking' &&
               (showOpen ? (
                 <OpenDatesForm
