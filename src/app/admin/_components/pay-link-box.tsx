@@ -5,6 +5,7 @@ import { IconChat, IconMail } from '@/components/icons'
 import type { PayVia } from '@/lib/pay-via'
 import { payLinkText, waLink } from './guest-messages'
 import { cls } from './ui'
+import { WaLink } from './wa-link'
 
 /** El link de pago de una reserva, listo para copiar, mandar por WhatsApp o por correo. */
 export function PayLinkBox({
@@ -67,7 +68,7 @@ export function PayLinkBox({
         <button type="button" onClick={copy} className={cls.btnSm}>{copied ? '¡Copiado!' : 'Copiar'}</button>
       </div>
       <div className="flex flex-wrap gap-2">
-        <a href={wa} target="_blank" rel="noreferrer" className={cls.btnSm}><IconChat size={16} /> Mandar por WhatsApp</a>
+        <WaLink href={wa} className={cls.btnSm}><IconChat size={16} /> Mandar por WhatsApp</WaLink>
         {onEmail && (
           <button type="button" disabled={busy} onClick={onEmail} className={cls.ghostSm}>
             <IconMail size={14} /> {emailLabel ?? 'Mandar por correo'}
