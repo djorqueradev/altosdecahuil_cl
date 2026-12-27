@@ -9,6 +9,7 @@ import { nightPrice, rateFor, type Rate } from '@/lib/pricing'
 import { openDatesAction, setNightPriceAction } from '../actions'
 import { useAdmin } from './admin-provider'
 import { chileNowMinutes, cleaningMarks, type Cleaning } from './cleaning'
+import { withoutRepeatedClosures } from './closures'
 import { KIND_BAR, KIND_LABEL, paymentState, type AdminBooking, type CabinLite, type CalItem, type ItemKind } from './model'
 import { cls } from './ui'
 import Link from 'next/link'
@@ -124,7 +125,8 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
     return out
   }, [month])
 
-  const visibleItems = items.filter((i) => !hidden.includes(i.kind))
+  const shown = useMemo(() => withoutRepeatedClosures(items), [items])
+  const visibleItems = shown.filter((i) => !hidden.includes(i.kind))
   const inMonth = (d: string) => d.slice(0, 7) === month.slice(0, 7)
   const qs = (m: string, v: string) => `/admin/calendario?mes=${m.slice(0, 7)}&vista=${v}`
   const prevMonth = addMonths(month, -1)

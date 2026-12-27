@@ -4,6 +4,7 @@ import { channelCalendarUrl } from './channel-links'
 import { loadOccupancy } from '@/app/admin/_lib/queries'
 import { CHANNEL_NAME, KIND_LABEL, type CalItem } from '@/app/admin/_components/model'
 import { chileNowMinutes } from '@/app/admin/_components/cleaning'
+import { uncoveredRuns } from '@/app/admin/_components/closures'
 import { addDays, diffDays, formatDate, formatDateShort, todayInChile } from './dates'
 import { formatCLP } from './money'
 import { getSettings } from './settings'
@@ -60,19 +61,6 @@ function nightsText(a: string, b: string) {
 function href(it: CalItem) {
   const id = it.bookingId ?? it.blockId ?? it.eventId
   return `/admin/calendario?mes=${it.start.slice(0, 7)}${id ? `&reserva=${id}` : ''}`
-}
-
-/** Tramos de un cierre de Airbnb en que nada más ocupa la cabaña: ahí la web y Booking siguen vendiendo. */
-function openElsewhere(it: CalItem, items: CalItem[]) {
-  const taken = items.filter((x) => x.cabinId === it.cabinId && x.kind !== 'closed' && x.start < it.end && x.end > it.start)
-  const runs: { start: string; end: string }[] = []
-  for (let d = it.start; d < it.end; d = addDays(d, 1)) {
-    if (taken.some((x) => x.start <= d && x.end > d)) continue
-    const last = runs[runs.length - 1]
-    if (last?.end === d) last.end = addDays(d, 1)
-    else runs.push({ start: d, end: addDays(d, 1) })
-  }
-  return runs
 }
 
 /** Quién llega, en palabras ("Juan Pérez", "una reserva de Airbnb"). */
@@ -195,7 +183,7 @@ export async function buildNotices(): Promise<Notice[]> {
     const cabin = cabins.find((c) => c.id === it.cabinId)
     if (!cabin) continue
     const since = seen.data?.find((e) => e.id === it.eventId)?.first_seen_at
-    for (const run of openElsewhere(it, items)) {
+    for (const run of uncoveredRuns(it, items)) {
       if (run.end <= addDays(today, 1)) continue // solo queda esta noche
       const last = addDays(run.end, -1)
       const n = diffDays(run.start, run.end)
