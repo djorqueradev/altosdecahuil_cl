@@ -1,13 +1,14 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { IconCheck } from '@/components/icons'
 import { MercadoPagoLogo } from '@/components/mercadopago-logo'
 import { nightsText } from '@/lib/cancellation'
 import { formatDateShort } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { linkPayable, paymentOptions, paypalOffer } from '@/lib/payments'
+import { linkPayable, payChoices, paymentOptions, paypalOffer } from '@/lib/payments'
+import { payViaOf, transferReady } from '@/lib/pay-via'
 import { getSettings, whatsappHref } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Booking } from '@/lib/types'
@@ -27,12 +28,18 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
   const b = data as (Booking & { cabins: { name: string; slug: string; capacity: number } }) | null
   if (!b) notFound()
 
-  const [s, paypal] = await Promise.all([getSettings(), paypalOffer()])
+  const [s, offer] = await Promise.all([getSettings(), paypalOffer()])
   const wa = whatsappHref(s, `Hola, tengo una consulta sobre el pago de mi reserva ${b.code}`)
   const error = typeof sp.error === 'string' ? sp.error : null
   const opt = paymentOptions(b)
   const holdOver = b.status === 'pending' && !!b.expires_at && new Date(b.expires_at) <= new Date()
   const payable = linkPayable(b) && !holdOver && opt.due > 0
+  // El medio lo elige el panel; si no eligió, el huésped decide entre Mercado Pago y PayPal.
+  const via = payViaOf(b, transferReady(s))
+  const transfer = via === 'transferencia'
+  if (transfer && b.status === 'confirmed' && opt.due > 0) redirect(`/reserva/${b.id}/transferencia`)
+  const paypal = transfer || via === 'mercadopago' ? null : offer
+  const only = transfer ? ('transferencia' as const) : via === 'paypal' && paypal ? ('paypal' as const) : undefined
   const deadline =
     b.status === 'pending' && b.expires_at && !holdOver
       ? new Date(b.expires_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -43,19 +50,8 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
   const needsData = payable && b.status === 'pending' && b.source === 'manual'
   const clean = (v: string | null | undefined) => (v && v !== '-' && v !== GUEST_TBD ? v : '')
   const tbd = b.guest_first_name === GUEST_TBD
-  const choiceList = opt.choices.map((c) => ({
-    kind: c.kind,
-    amount: c.amount,
-    title: c.kind === 'deposit' ? c.label : c.kind === 'balance' ? 'Saldo' : opt.deposit ? 'Pagar el total' : 'Total',
-    hint:
-      c.kind === 'deposit'
-        ? `Asegura tus fechas. El resto (${formatCLP(b.total - c.amount)}) se paga al llegar.`
-        : c.kind === 'balance'
-          ? 'Y tu reserva queda pagada completa.'
-          : opt.deposit
-            ? 'En un solo pago y listo.'
-            : 'Tu reserva queda confirmada al instante.',
-  }))
+  const choiceList = payChoices(b, transfer)
+  const how = transfer ? 'por transferencia' : only === 'paypal' ? 'con PayPal' : `con Mercado Pago${paypal ? ' o PayPal' : ''}`
 
   return (
     <main className="relative min-h-[100dvh] overflow-hidden px-5 py-16 md:py-24">
@@ -76,12 +72,12 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
                   ? 'Esta reserva fue cancelada.'
                   : 'El plazo para pagar terminó y las fechas se liberaron. Escríbenos y vemos si siguen disponibles.'
                 : balance
-                  ? `Puedes pagar el saldo ahora con Mercado Pago${paypal ? ' o PayPal' : ''}, o al llegar.`
+                  ? `Puedes pagar el saldo ahora ${how}, o al llegar.`
                   : needsData
-                    ? `Te apartamos estas fechas. Completa tus datos y ${opt.deposit ? 'elige si dejas un abono o pagas el total' : `paga con Mercado Pago${paypal ? ' o PayPal' : ''}`}: la reserva queda confirmada al instante.`
+                    ? `Te apartamos estas fechas. Completa tus datos y ${opt.deposit ? 'elige si dejas un abono o pagas el total' : `paga ${how}`}: la reserva queda confirmada ${transfer ? 'apenas validemos tu comprobante' : 'al instante'}.`
                     : opt.deposit
                       ? 'Elige si dejas un abono para asegurar tus fechas o pagas el total de una vez.'
-                      : `Paga con Mercado Pago${paypal ? ' o PayPal' : ''} y tu reserva queda confirmada al instante.`}
+                      : `Paga ${how} y tu reserva queda confirmada al instante.`}
           </p>
         </div>
 
@@ -116,15 +112,16 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
             choices={choiceList}
             deadline={deadline}
             paypal={paypal}
+            only={only}
           />
         )}
 
         {payable && !needsData && (
           <form action={payLinkAction.bind(null, b.id)} className="flex flex-col gap-4 rounded-[18px] border border-cream/12 bg-surface/90 p-5 backdrop-blur-md md:p-6">
-            <PayChoices total={b.total} choices={choiceList} paypal={paypal} />
+            <PayChoices total={b.total} choices={choiceList} paypal={paypal} only={only} />
             {deadline && <p className="text-[14px] text-amber-light">Guardamos tus fechas hasta el {deadline}.</p>}
             <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] text-muted">
-              <span>{paypal ? 'Pagas en el sitio seguro de Mercado Pago o PayPal.' : 'Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.'}</span>
+              <span>{only === 'paypal' ? 'Pagas en el sitio seguro de PayPal, en dólares. El recargo no es reembolsable.' : paypal ? 'Pagas en el sitio seguro de Mercado Pago o PayPal.' : 'Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.'}</span>
               {!paypal && <MercadoPagoLogo />}
             </div>
           </form>

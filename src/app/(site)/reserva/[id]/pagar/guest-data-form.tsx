@@ -27,6 +27,7 @@ export function GuestDataForm({
   choices,
   deadline,
   paypal,
+  only,
 }: {
   action: (prev: GuestFormState, fd: FormData) => Promise<GuestFormState>
   defaults: Defaults
@@ -36,6 +37,8 @@ export function GuestDataForm({
   choices: Choice[]
   deadline: string | null
   paypal?: PayPalOffer | null
+  /** Medio fijado en el panel. */
+  only?: 'paypal' | 'transferencia'
 }) {
   const [state, formAction] = useActionState(action, {})
   const [party, setParty] = useState<Party>(initialParty)
@@ -75,7 +78,7 @@ export function GuestDataForm({
       </fieldset>
 
       <div className={`${card} gap-4`}>
-        <PayChoices total={0} choices={choices} paypal={paypal} beforeSubmit={
+        <PayChoices total={0} choices={choices} paypal={paypal} only={only} beforeSubmit={
           <div className="flex flex-col gap-3 text-[15px] text-sub">
             <label className="flex items-start gap-3">
               <input type="checkbox" name="accept" required className="mt-0.5 h-5 w-5 shrink-0 accent-amber" />
@@ -90,8 +93,8 @@ export function GuestDataForm({
         {state.error && <p role="alert" className="rounded-xl border border-[#e07a6a]/50 bg-[#e07a6a]/10 px-4 py-3 text-sm text-[#f3b9ae]">{state.error}</p>}
         {deadline && <p className="text-[14px] text-amber-light">Guardamos tus fechas hasta el {deadline}.</p>}
         <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] text-muted">
-          <span>{paypal ? 'Pagas en el sitio seguro de Mercado Pago o PayPal.' : 'Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.'}</span>
-          {!paypal && <MercadoPagoLogo />}
+          <span>{only === 'transferencia' ? 'En el siguiente paso están los datos de la cuenta, y ahí mismo subes el comprobante.' : only === 'paypal' ? 'Pagas en el sitio seguro de PayPal, en dólares. El recargo no es reembolsable.' : paypal ? 'Pagas en el sitio seguro de Mercado Pago o PayPal.' : 'Pagas en el sitio seguro de Mercado Pago: crédito, débito o saldo.'}</span>
+          {!paypal && !only && <MercadoPagoLogo />}
         </div>
       </div>
     </form>

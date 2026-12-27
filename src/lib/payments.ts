@@ -1,9 +1,10 @@
 import 'server-only'
-import { sendBookingConfirmed, sendOwnerAlert, sendPaymentReceived } from '@/lib/email'
+import { sendBookingConfirmed, sendOwnerAlert, sendPaymentReceived, sendReceiptReceived, sendReceiptRejected } from '@/lib/email'
 import { env } from '@/lib/env'
 import { clpPerUsd, usdWithSurcharge } from '@/lib/fx'
 import { createPaymentOrder, orderIsPaid, refundOrder, type MPOrder } from '@/lib/mercadopago'
 import { formatCLP } from '@/lib/money'
+import { payViaOf, transferReady } from '@/lib/pay-via'
 import { capturePayPalOrder, createPayPalOrder, getPayPalOrder, orderCapture, paypalConfigured, refundPayPalCapture, usdValue } from '@/lib/paypal'
 import { getSettings } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -18,7 +19,8 @@ export type Payment = {
   amount: number
   kind: PaymentKind | string
   method: string
-  status: 'pending' | 'paid' | 'failed' | string
+  /** review = comprobante de transferencia esperando que lo aprueben en el panel */
+  status: 'pending' | 'paid' | 'failed' | 'review' | string
   mp_order_id: string | null
   mp_payment_id: string | null
   refunded: number
@@ -31,10 +33,15 @@ export type Payment = {
   currency?: string | null
   amount_foreign?: number | string | null
   surcharge_percent?: number | null
+  /** Comprobante de la transferencia (bucket privado "comprobantes"). */
+  receipt_path?: string | null
+  receipt_name?: string | null
+  receipt_at?: string | null
 }
 
 export type PayMethod = 'mercadopago' | 'paypal'
-export const METHOD_NAME: Record<string, string> = { mercadopago: 'Mercado Pago', paypal: 'PayPal' }
+export const METHOD_NAME: Record<string, string> = { mercadopago: 'Mercado Pago', paypal: 'PayPal', transferencia: 'transferencia' }
+export const RECEIPTS_BUCKET = 'comprobantes'
 
 /** Lo que se le muestra al huésped si puede elegir PayPal: recargo y dólar del día. null = no se ofrece. */
 export async function paypalOffer(): Promise<{ surcharge: number; rate: number; clientId: string } | null> {
@@ -79,6 +86,28 @@ export function paymentOptions(b: Booking) {
   }
 }
 
+/** Las opciones con los textos que ve el huésped. */
+export function payChoices(b: Booking, transfer = false) {
+  const opt = paymentOptions(b)
+  return opt.choices.map((c) => ({
+    kind: c.kind as string,
+    amount: c.amount as number,
+    title: c.kind === 'deposit' ? c.label : c.kind === 'balance' ? 'Saldo' : opt.deposit ? 'Pagar el total' : 'Total',
+    hint:
+      c.kind === 'deposit'
+        ? `Asegura tus fechas. El resto (${formatCLP(b.total - c.amount)}) ${transfer ? 'lo transfieres después' : 'se paga al llegar'}.`
+        : c.kind === 'balance'
+          ? 'Y tu reserva queda pagada completa.'
+          : opt.deposit
+            ? 'En un solo pago y listo.'
+            : b.status === 'confirmed'
+              ? 'Y tu reserva queda pagada completa.'
+              : transfer
+                ? 'Tu reserva queda confirmada apenas validemos el comprobante.'
+                : 'Tu reserva queda confirmada al instante.',
+  }))
+}
+
 export async function listPayments(bookingId: string): Promise<Payment[]> {
   const { data, error } = await supabaseAdmin().from('payments').select('*').eq('booking_id', bookingId).order('created_at')
   if (error) return []
@@ -88,6 +117,11 @@ export async function listPayments(bookingId: string): Promise<Payment[]> {
 /** Crea la order de Mercado Pago por el monto elegido y devuelve a dónde mandar al huésped. */
 export async function startLinkPayment(b: BookingWithCabin, kind: 'deposit' | 'full' | 'balance', method: PayMethod = 'mercadopago'): Promise<{ url: string } | { error: string }> {
   if (!linkPayable(b)) return { error: 'Esta reserva ya no se puede pagar por este link.' }
+  // El medio lo decide el panel: si eligieron uno, el huésped no puede cambiarlo.
+  const via = payViaOf(b, transferReady(await getSettings()))
+  if (via === 'transferencia') return { url: `/reserva/${b.id}/transferencia?opcion=${kind}` }
+  if (via === 'mercadopago') method = 'mercadopago'
+  if (via === 'paypal' && (await paypalClientId())) method = 'paypal'
   const opt = paymentOptions(b).choices.find((c) => c.kind === kind) ?? paymentOptions(b).choices[0]
   if (!opt) return { error: 'Esta reserva ya está pagada.' }
   if (method === 'paypal') return startPayPalPayment(b, opt)
@@ -211,8 +245,11 @@ export async function applyLinkOrder(order: MPOrder, pay: Payment): Promise<Book
   })
 }
 
-/** Pago recibido (abono, total o saldo): lo suma y confirma la reserva si estaba apartada. */
-async function applyPayment(pay: Payment, r: { paid: number; method: PayMethod; set: Record<string, unknown>; alert: string | null }): Promise<Booking | null> {
+/**
+ * Pago recibido (abono, total o saldo): lo suma y confirma la reserva si estaba apartada.
+ * quiet = lo aprobó alguien en el panel, así que no hace falta avisarles a ustedes.
+ */
+async function applyPayment(pay: Payment, r: { paid: number; method: PayMethod | 'transferencia'; set: Record<string, unknown>; alert: string | null; quiet?: boolean }): Promise<Booking | null> {
   const db = supabaseAdmin()
   const load = async () => {
     const { data } = await db.from('bookings').select('*, cabins(name, slug)').eq('id', pay.booking_id).maybeSingle()
@@ -257,7 +294,8 @@ async function applyPayment(pay: Payment, r: { paid: number; method: PayMethod; 
     }
     if (up) {
       await sendBookingConfirmed(up as Booking, cabinName).catch((e) => console.error(e))
-      await sendOwnerAlert(
+      if (b.source === 'manual') await sendPaymentReceived({ ...(up as Booking), cabins: b.cabins }, paid).catch((e) => console.error(e))
+      if (!r.quiet) await sendOwnerAlert(
         `${who} pagó ${what}: reserva ${b.code} confirmada`,
         `${who} pagó ${formatCLP(paid)} por ${via} (${what}) y su reserva en ${cabinName} quedó confirmada.${due > 0 ? ` Saldo por cobrar: ${formatCLP(due)}.` : ' Está pagada completa.'}`,
         up as Booking,
@@ -271,7 +309,7 @@ async function applyPayment(pay: Payment, r: { paid: number; method: PayMethod; 
   const fresh = await load()
   if (fresh) {
     await sendPaymentReceived(fresh, paid).catch((e) => console.error(e))
-    await sendOwnerAlert(
+    if (!r.quiet) await sendOwnerAlert(
       `${who} pagó ${what} de ${b.code}`,
       `${who} pagó ${formatCLP(paid)} por ${via}.${due > 0 ? ` Todavía queda un saldo de ${formatCLP(due)}.` : ' La reserva quedó pagada completa.'}`,
       fresh,
@@ -358,4 +396,92 @@ export async function reconcilePayPal() {
     if (r?.status === 'paid') n++
   }
   return n
+}
+
+/* ---------------- Transferencias con comprobante ---------------- */
+
+const RECEIPT_ALERT = 'Comprobante de transferencia por revisar'
+
+/**
+ * El huésped subió el comprobante de una transferencia que todavía no está acreditada: queda en revisión
+ * y sus fechas no se liberan mientras tanto. Los datos ya vienen validados por la acción de la página.
+ */
+export async function submitReceipt(b: BookingWithCabin, o: { kind: string; amount: number; path: string; name: string }): Promise<{ ok: true } | { error: string }> {
+  const db = supabaseAdmin()
+  if (b.status === 'pending') {
+    const { data: kept } = await db
+      .from('bookings')
+      .update({ expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString() })
+      .eq('id', b.id)
+      .eq('status', 'pending')
+      .gt('expires_at', new Date().toISOString())
+      .select('id')
+    if (!kept?.length) return { error: 'El plazo para pagar esta reserva ya terminó. Escríbenos y la reactivamos.' }
+  }
+  const { error } = await db.from('payments').insert({
+    booking_id: b.id,
+    amount: o.amount,
+    kind: o.kind,
+    method: 'transferencia',
+    status: 'review',
+    receipt_path: o.path,
+    receipt_name: o.name,
+    receipt_at: new Date().toISOString(),
+  })
+  if (error) {
+    if (b.status === 'pending') await db.from('bookings').update({ expires_at: b.expires_at }).eq('id', b.id).eq('status', 'pending')
+    if (error.code === '23505') return { error: 'Ya tenemos un comprobante tuyo en revisión.' }
+    await logError({ category: 'pago', message: `${b.code}: no se pudo guardar el comprobante de transferencia`, error, bookingId: b.id })
+    return { error: 'No pudimos guardar tu comprobante. Intenta de nuevo en un momento.' }
+  }
+  await db.from('bookings').update({ admin_alert: RECEIPT_ALERT }).eq('id', b.id).is('admin_alert', null)
+  const who = `${b.guest_first_name} ${b.guest_last_name === '-' ? '' : b.guest_last_name}`.trim()
+  await sendReceiptReceived(b, o.amount).catch((e) => console.error(e))
+  await sendOwnerAlert(
+    `${who} subió un comprobante (${b.code})`,
+    `${who} avisó una transferencia de ${formatCLP(o.amount)}. Revisa que haya llegado a la cuenta y apruébala en el detalle de la reserva: ahí se acredita el pago y le llegan los correos.`,
+    b,
+  ).catch(() => null)
+  return { ok: true }
+}
+
+async function closeReceiptAlert(bookingId: string) {
+  await supabaseAdmin().from('bookings').update({ admin_alert: null }).eq('id', bookingId).eq('admin_alert', RECEIPT_ALERT)
+}
+
+/** Aprueba (con el monto que realmente llegó) o rechaza un comprobante en revisión. */
+export async function reviewReceipt(payId: string, r: { approve: true; amount: number } | { approve: false; reason: string }): Promise<{ ok: true; booking: Booking } | { error: string }> {
+  const db = supabaseAdmin()
+  const { data } = await db.from('payments').select('*, bookings(*, cabins(name, slug))').eq('id', payId).maybeSingle()
+  const row = data as (Payment & { bookings: BookingWithCabin | null }) | null
+  if (!row?.bookings || row.status !== 'review') return { error: 'Ese comprobante ya fue revisado.' }
+  const { bookings: b, ...pay } = row
+
+  if (r.approve) {
+    if (b.status === 'cancelled') return { error: 'La reserva está cancelada: no se puede acreditar el pago.' }
+    const due = Math.max(0, b.total - b.amount_paid)
+    if (r.amount <= 0) return { error: 'Escribe el monto que llegó.' }
+    if (r.amount > due) return { error: `El monto no puede ser mayor que el saldo (${formatCLP(due)}).` }
+    await closeReceiptAlert(b.id)
+    const fresh = await applyPayment(pay as Payment, { paid: r.amount, method: 'transferencia', set: {}, alert: null, quiet: true })
+    if (!fresh || fresh.status !== 'confirmed') return { error: 'El pago quedó registrado, pero esas fechas ya están ocupadas. Contacta al huésped.' }
+    return { ok: true, booking: fresh }
+  }
+
+  const { data: claimed, error } = await db.from('payments').update({ status: 'failed', note: r.reason || 'Comprobante rechazado' }).eq('id', payId).eq('status', 'review').select('id')
+  if (error || !claimed?.length) return { error: 'Ese comprobante ya fue revisado.' }
+  await closeReceiptAlert(b.id)
+  if (b.status === 'pending') {
+    const hours = Math.min(168, Math.max(1, (await getSettings()).payment_link_hours || 24))
+    b.expires_at = new Date(Date.now() + hours * 3600_000).toISOString()
+    await db.from('bookings').update({ expires_at: b.expires_at }).eq('id', b.id).eq('status', 'pending')
+  }
+  if (b.status === 'pending' || b.status === 'confirmed') await sendReceiptRejected(b, r.reason).catch((e) => console.error(e))
+  return { ok: true, booking: b }
+}
+
+/** ¿Hay un comprobante esperando revisión? */
+export async function receiptInReview(bookingId: string): Promise<boolean> {
+  const { data } = await supabaseAdmin().from('payments').select('id').eq('booking_id', bookingId).eq('status', 'review').limit(1)
+  return !!data?.length
 }
