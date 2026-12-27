@@ -69,6 +69,7 @@ export type Booking = {
   reminder_sent_at?: string | null
   early_reminder_sent_at?: string | null
   thanks_sent_at?: string | null
+  balance_sent_at?: string | null
   created_at: string
 }
 

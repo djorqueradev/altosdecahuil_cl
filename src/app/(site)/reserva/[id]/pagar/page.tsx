@@ -5,7 +5,7 @@ import { notFound, redirect } from 'next/navigation'
 import { IconCheck } from '@/components/icons'
 import { MercadoPagoLogo } from '@/components/mercadopago-logo'
 import { nightsText } from '@/lib/cancellation'
-import { formatDateShort } from '@/lib/dates'
+import { formatDateShort, todayInChile } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { linkPayable, payChoices, paymentOptions, paypalOffer } from '@/lib/payments'
 import { payViaOf, transferReady } from '@/lib/pay-via'
@@ -74,7 +74,7 @@ export default async function PayPage(props: PageProps<'/reserva/[id]/pagar'>) {
                   ? 'Esta reserva fue cancelada.'
                   : 'El plazo para pagar terminó y las fechas se liberaron. Escríbenos y vemos si siguen disponibles.'
                 : balance || booked
-                  ? `Puedes pagar ${balance ? 'el saldo' : 'tu reserva'} ahora ${how}, o al llegar.`
+                  ? `Puedes pagar ${balance ? 'el saldo' : 'tu reserva'} ahora ${how}${b.check_in > todayInChile() ? ', o al llegar' : ''}.`
                   : needsData
                     ? `Te apartamos estas fechas. Completa tus datos y ${opt.deposit ? 'elige si dejas un abono o pagas el total' : `paga ${how}`}: la reserva queda confirmada ${transfer ? 'apenas validemos tu comprobante' : 'al instante'}.`
                     : opt.deposit

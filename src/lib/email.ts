@@ -12,6 +12,7 @@ import type { Booking } from '@/lib/types'
 import {
   guestAbandoned,
   guestCancelled,
+  guestBalance,
   guestConfirmed,
   guestPaymentLink,
   guestPaymentReceived,
@@ -251,13 +252,14 @@ function chileDate(iso: string): string {
 
 export async function runScheduledEmails() {
   const hour = chileHour()
-  if (hour < 9 || hour >= 21) return { skipped: 'fuera de horario', reminders: 0, thanks: 0 }
-  if (!env.resendApiKey()) return { skipped: 'sin RESEND_API_KEY', reminders: 0, thanks: 0 }
+  if (hour < 9 || hour >= 21) return { skipped: 'fuera de horario', reminders: 0, thanks: 0, balances: 0 }
+  if (!env.resendApiKey()) return { skipped: 'sin RESEND_API_KEY', reminders: 0, thanks: 0, balances: 0 }
   const s = await getSettings()
   const db = supabaseAdmin()
   const today = todayInChile()
   let reminders = 0
   let thanks = 0
+  let balances = 0
 
   // Recordatorio temprano (p. ej. una semana antes). No se manda si reservaron dentro de esa ventana:
   // a esas reservas les basta la confirmación y el recordatorio de último momento.
@@ -305,6 +307,35 @@ export async function runScheduledEmails() {
     }
   }
 
+  // Saldo pendiente: sale a la hora del check-in. Si ese día no se alcanzó a mandar, va a la mañana siguiente.
+  if (s.email_balance) {
+    const { data } = await db
+      .from('bookings')
+      .select('*, cabins(name, slug)')
+      .eq('status', 'confirmed')
+      .eq('send_emails', true)
+      .is('balance_sent_at', null)
+      .gte('check_in', addDays(today, -1))
+      .lte('check_in', today)
+      .gt('check_out', today)
+      // Reservas hechas a última hora: acaban de recibir la confirmación con el saldo.
+      .lt('created_at', new Date(Date.now() - 2 * 3600_000).toISOString())
+      .limit(50)
+    const checkedIn = chileMinutes() >= hhmmToMinutes(s.check_in_from, 14 * 60)
+    for (const b of (data ?? []) as BookingWithCabin[]) {
+      if (!isEmail(b.guest_email) || b.amount_paid >= b.total) continue
+      if (b.check_in === today && !checkedIn) continue
+      // Ya mandó el comprobante y falta revisarlo: no se le cobra de nuevo.
+      const { data: review } = await db.from('payments').select('id').eq('booking_id', b.id).eq('status', 'review').limit(1)
+      if (review?.length) continue
+      const { data: claimed } = await db.from('bookings').update({ balance_sent_at: new Date().toISOString() }).eq('id', b.id).is('balance_sent_at', null).eq('amount_paid', b.amount_paid).select('id')
+      if (!claimed?.length) continue
+      const r = await sendEmail(b.guest_email, guestBalance(ctxFor(b, s)), { tag: 'saldo' })
+      if (r.ok) balances++
+      else await db.from('bookings').update({ balance_sent_at: null }).eq('id', b.id)
+    }
+  }
+
   if (s.email_thanks) {
     const { data } = await db
       .from('bookings')
@@ -327,5 +358,5 @@ export async function runScheduledEmails() {
       else await db.from('bookings').update({ thanks_sent_at: null }).eq('id', b.id)
     }
   }
-  return { reminders, thanks }
+  return { reminders, thanks, balances }
 }

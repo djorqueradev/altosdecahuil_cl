@@ -320,7 +320,6 @@ export async function changeBookingDatesAction(id: string, checkIn: string, chec
     .update({
       check_in: checkIn,
       check_out: checkOut,
-      nights,
       subtotal,
       cleaning_fee: q && !q.has_unpriced ? q.cleaning_fee : b.cleaning_fee,
       total,
@@ -335,6 +334,7 @@ export async function changeBookingDatesAction(id: string, checkIn: string, chec
   if (error) return fail(error.message.includes('overlap') || error.code === '23P01' ? 'Esas fechas se cruzan con otra reserva.' : error.message)
   // Fechas nuevas: Airbnb y Booking tienen que volver a bloquearlas.
   await db.from('bookings').update({ airbnb_blocked_at: null, booking_blocked_at: null, channel_alerted_at: null, channel_alert_count: 0 }).eq('id', id)
+  await db.from('bookings').update({ balance_sent_at: null }).eq('id', id)
   let msg = `Fechas cambiadas: ${formatDateShort(checkIn)} – ${formatDateShort(checkOut)}.`
   const diff = total - b.amount_paid
   if (b.amount_paid > 0 && diff > 0) msg += ` Queda un saldo de $${diff.toLocaleString('es-CL')}.`
@@ -749,6 +749,8 @@ export async function saveEmailSettingsAction(fd: FormData) {
     })
     .eq('id', 1)
   if (error) back('/admin/configuracion/correos', { error: error.message })
+  const { error: e2 } = await supabaseAdmin().from('settings').update({ email_balance: fd.get('email_balance') === 'on' }).eq('id', 1)
+  if (e2) back('/admin/configuracion/correos', { error: `Lo demás se guardó. ${missingColumn(e2) ? 'Para el correo del saldo falta aplicar el SQL en Supabase (archivo 20261227180000_correo_saldo.sql).' : e2.message}` })
   revalidatePath('/admin', 'layout')
   back('/admin/configuracion/correos', { ok: 'Correos automáticos guardados.' })
 }

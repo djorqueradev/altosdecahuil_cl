@@ -20,6 +20,8 @@ export type Settings = {
   email_early_reminders: boolean
   early_reminder_days: number
   email_thanks: boolean
+  /** Correo para pagar el saldo, a la hora del check-in. */
+  email_balance: boolean
   email_abandoned: boolean
   /** % de abono sugerido para el link de pago. */
   deposit_percent: number
@@ -63,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   email_early_reminders: true,
   early_reminder_days: 7,
   email_thanks: true,
+  email_balance: false, // la columna nace encendida: apagado aquí = todavía falta correr el SQL
   email_abandoned: true,
   deposit_percent: 50,
   payment_link_hours: 24,
