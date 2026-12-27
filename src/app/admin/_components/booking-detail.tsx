@@ -21,6 +21,7 @@ import { Drawer } from './drawer'
 import { Segmented } from './new-booking-form'
 import { PAYMENT_METHODS, STATUS, paymentState, type AdminBooking } from './model'
 import { Badge, cls } from './ui'
+import { WaLink } from './wa-link'
 
 const toInt = (v: string) => Math.max(0, Math.round(Number(v.replace(/[^\d]/g, '')) || 0))
 const clean = (v: string | null | undefined) => (v && v !== '-' ? v : '')
@@ -165,7 +166,7 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
             <Link href={`/admin/clientes/${clientIdOf(b)}`} onClick={onClose} className="fx-link text-[13px] font-semibold text-amber">Ver ficha del cliente →</Link>
           </div>
           <div className="flex flex-wrap gap-2">
-            {wa && <a href={wa} target="_blank" rel="noreferrer" className={cls.btnSm}><IconChat size={16} /> WhatsApp</a>}
+            {wa && <WaLink href={wa} className={cls.btnSm}><IconChat size={16} /> WhatsApp</WaLink>}
             {phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className={cls.ghostSm}>Llamar {phone}</a>}
             {email && <a href={`mailto:${email}`} className={cls.ghostSm}><IconMail size={14} /> {email}</a>}
             {!wa && !phone && !email && <p className="text-sm text-muted">Sin datos de contacto.</p>}

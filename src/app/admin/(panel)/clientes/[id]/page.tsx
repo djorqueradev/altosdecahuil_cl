@@ -8,6 +8,7 @@ import { formatCLP } from '@/lib/money'
 import { OpenDetail } from '../../../_components/clickable'
 import { STATUS } from '../../../_components/model'
 import { Badge, Card, cls, Stat } from '../../../_components/ui'
+import { WaLink } from '../../../_components/wa-link'
 import { loadClient, stayKey, whatsappLink, type ClientBooking } from '../../../_lib/clients'
 import { EVENT, listSentEmails } from '../../../_lib/sent-emails'
 import { toAdminBooking } from '../../../_lib/queries'
@@ -78,9 +79,9 @@ export default async function ClientPage(props: PageProps<'/admin/clientes/[id]'
         </div>
         <div className="flex flex-wrap gap-2">
           {wa && (
-            <a href={wa} target="_blank" rel="noreferrer" className={cls.btn}>
+            <WaLink href={wa} className={cls.btn}>
               <IconChat size={18} /> WhatsApp
-            </a>
+            </WaLink>
           )}
           {c.phone && <a href={`tel:${c.phone.replace(/\s/g, '')}`} className={cls.ghost}>Llamar</a>}
           {c.email && (

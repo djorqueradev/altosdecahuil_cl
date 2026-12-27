@@ -12,6 +12,7 @@ import { MessageButtons } from './message-buttons'
 import { Drawer } from './drawer'
 import { BLOCK_CATEGORIES, CHANNEL_NAME, CONTACT_CHANNELS, KIND_LABEL, type BlockCategory, type BlockGuest, type CalItem } from './model'
 import { cls } from './ui'
+import { WaLink } from './wa-link'
 
 const CHANNEL_LINK: Record<string, string> = {
   booking: 'https://admin.booking.com',
@@ -161,7 +162,7 @@ function GuestCard({ g, item, cabinName }: { g: BlockGuest; item: CalItem; cabin
       </div>
       {(g.phone || g.email) && (
         <div className="flex flex-wrap gap-2">
-          {g.phone && <a href={waLink(g.phone, '')} target="_blank" rel="noreferrer" className={cls.btnSm}>WhatsApp {g.phone}</a>}
+          {g.phone && <WaLink href={waLink(g.phone, '')} className={cls.btnSm}>WhatsApp {g.phone}</WaLink>}
           {g.phone && <a href={`tel:${g.phone.replace(/[^\d+]/g, '')}`} className={cls.ghostSm}>Llamar</a>}
           {g.email && <a href={`mailto:${g.email}`} className={cls.ghostSm}>{g.email}</a>}
         </div>
