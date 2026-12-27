@@ -12,6 +12,9 @@ import { useAdmin } from './admin-provider'
 import { PAYMENT_METHODS } from './model'
 import { cls } from './ui'
 
+/** cabinId de "Ambas": una reserva por cabaña, a nombre del mismo huésped. */
+export const ALL_CABINS = 'todas'
+
 export type NewBookingPrefill = { cabinId?: string; checkIn?: string; checkOut?: string }
 
 const toInt = (v: string) => Math.max(0, Math.round(Number(v.replace(/[^\d]/g, '')) || 0))
@@ -81,6 +84,25 @@ const LINK_TEXT: Record<string, string> = {
   paypal: 'Se genera un link de PayPal, en dólares.',
 }
 
+/** Junta la cotización de varias cabañas en una: suma precios y dice en cuál choca. */
+function joinQuotes(list: QuoteResult[], names: string[]): QuoteResult | null {
+  const bad = list.find((q) => !q.ok)
+  if (bad || !list.length) return bad ?? null
+  const ok = list as Extract<QuoteResult, { ok: true }>[]
+  if (ok.length === 1) return ok[0]
+  const sum = (k: 'subtotal' | 'cleaningFee' | 'total') => ok.reduce((n, q) => n + q[k], 0)
+  return {
+    ok: true,
+    nights: ok[0].nights,
+    subtotal: sum('subtotal'),
+    cleaningFee: sum('cleaningFee'),
+    total: sum('total'),
+    minNights: Math.max(...ok.map((q) => q.minNights)),
+    unpriced: ok.some((q) => q.unpriced),
+    conflicts: ok.flatMap((q, i) => q.conflicts.map((c) => `${c} en ${names[i]}`)),
+  }
+}
+
 export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefill; onDone: () => void }) {
   const { cabins, run } = useAdmin()
   const today = todayInChile()
@@ -101,7 +123,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
   const [advance, setAdvance] = useState<Advance | null>(null)
   const [pay, setPay] = useState({ depositPercent: 50, linkHours: 24, transferReady: true, paypalReady: false })
   const [guestFills, setGuestFills] = useState(true)
-  const [created, setCreated] = useState<{ id: string; message?: string } | null>(null)
+  const [created, setCreated] = useState<{ ids: string[]; message?: string } | null>(null)
   const [method, setMethod] = useState('transferencia')
   const [notes, setNotes] = useState('')
   const [qRaw, setQ] = useState<QuoteResult | null>(null)
@@ -112,21 +134,24 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
     getPaySettingsAction().then(setPay).catch(() => null)
   }, [])
 
-  const cabin = cabins.find((c) => c.id === cabinId)
+  const several = cabinId === ALL_CABINS
+  const chosen = several ? cabins : cabins.filter((c) => c.id === cabinId)
+  const capacity = chosen.reduce((n, c) => n + c.capacity, 0) || 20
   const nights = checkIn && checkOut && checkOut > checkIn ? diffDays(checkIn, checkOut) : 0
 
   useEffect(() => {
     let alive = true
     if (!cabinId || !nights) return
-    quoteAction(cabinId, checkIn, checkOut).then((r) => {
+    const picked = cabins.filter((c) => cabinId === ALL_CABINS || c.id === cabinId)
+    Promise.all(picked.map((c) => quoteAction(c.id, checkIn, checkOut))).then((list) => joinQuotes(list, picked.map((c) => c.name))).then((r) => {
       if (!alive) return
       setQ(r)
-      if (r.ok && !totalTouched && !r.unpriced) setTotal(String(r.total))
+      if (r?.ok && !totalTouched && !r.unpriced) setTotal(String(r.total))
     })
     return () => {
       alive = false
     }
-  }, [cabinId, checkIn, checkOut, nights, totalTouched])
+  }, [cabins, cabinId, checkIn, checkOut, nights, totalTouched])
 
   const q = nights ? qRaw : null
   const totalN = toInt(total)
@@ -142,6 +167,13 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
   const conflicts = q && q.ok ? q.conflicts : []
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
 
+  function pickCabin(id: string) {
+    setCabinId(id)
+    const picked = id === ALL_CABINS ? cabins : cabins.filter((c) => c.id === id)
+    const max = picked.reduce((n, c) => n + c.capacity, 0) || 20
+    setGuests((g) => Math.min(max, Math.max(id === ALL_CABINS ? picked.length : 1, g)))
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
@@ -155,7 +187,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
     setSaving(true)
     const r = await run(() =>
       createManualBookingAction({
-        cabinId,
+        cabinIds: chosen.map((c) => c.id),
         checkIn,
         checkOut,
         guests,
@@ -176,7 +208,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
     setSaving(false)
     if (!r.ok) return setError(r.error ?? 'No se pudo crear')
     const share = paid === 'link' || (via === 'transferencia' && totalN > 0 && !transferMissing)
-    if (share && r.id) setCreated({ id: r.id, message: r.message })
+    if (share && r.ids?.length) setCreated({ ids: r.ids, message: r.message })
     else onDone()
   }
 
@@ -184,16 +216,25 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
     return (
       <div className="flex flex-col gap-5">
         <div className="rounded-2xl border border-[#A7E3BC]/30 bg-[#A7E3BC]/10 p-4 text-sm text-[#CFF0DA]">{created.message ?? 'Reserva apartada.'}</div>
-        <PayLinkBox
-          bookingId={created.id}
-          guestName={paid === 'link' && guestFills ? '' : firstName.trim()}
-          phone={phone.trim() === '+56 9' ? '' : phone}
-          summary={`${cabin?.name ?? 'la cabaña'}, ${checkIn} al ${checkOut}`}
-          amountText={depositOk ? `un abono de ${formatCLP(depositN)} o el total de ${formatCLP(totalN)}` : amountPaid ? `el saldo de ${formatCLP(totalN - amountPaid)}` : `el total de ${formatCLP(totalN)}`}
-          via={via}
-          hold={paid === 'link'}
-          receiptOnly={paid !== 'link' && amountPaid >= totalN}
-        />
+        {created.ids.length > 1 && <p className="text-[13px] leading-relaxed text-sub">Cada cabaña tiene su propio link: mándale los dos.</p>}
+        {created.ids.map((id, i) => {
+          const part = (n: number) => Math.floor(n / created.ids.length) + (i < n % created.ids.length ? 1 : 0)
+          return (
+            <div key={id} className="flex flex-col gap-2">
+              {created.ids.length > 1 && <h3 className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">{chosen[i]?.name}</h3>}
+              <PayLinkBox
+                bookingId={id}
+                guestName={paid === 'link' && guestFills ? '' : firstName.trim()}
+                phone={phone.trim() === '+56 9' ? '' : phone}
+                summary={`${chosen[i]?.name ?? 'la cabaña'}, ${checkIn} al ${checkOut}`}
+                amountText={depositOk ? `un abono de ${formatCLP(part(depositN))} o el total de ${formatCLP(part(totalN))}` : amountPaid ? `el saldo de ${formatCLP(part(totalN) - part(amountPaid))}` : `el total de ${formatCLP(part(totalN))}`}
+                via={via}
+                hold={paid === 'link'}
+                receiptOnly={paid !== 'link' && amountPaid >= totalN}
+              />
+            </div>
+          )
+        })}
         <button type="button" onClick={onDone} className={`${cls.btn} self-end`}>Listo</button>
       </div>
     )
@@ -203,7 +244,8 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
     <form onSubmit={submit} className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">Estadía</h3>
-        <Segmented ariaLabel="Cabaña" value={cabinId} onChange={setCabinId} options={cabins.map((c) => ({ id: c.id, label: c.name }))} />
+        <Segmented ariaLabel="Cabaña" value={cabinId} onChange={pickCabin} options={[...cabins.map((c) => ({ id: c.id, label: c.name })), ...(cabins.length > 1 ? [{ id: ALL_CABINS, label: cabins.length === 2 ? 'Ambas' : 'Todas' }] : [])]} />
+        {several && <p className="text-[13px] leading-relaxed text-sub">Se crea <strong className="text-cream">una reserva por cabaña</strong> a nombre del mismo huésped. Las personas, el total y lo pagado se reparten en partes iguales.</p>}
         <div className="grid grid-cols-2 gap-3">
           <div className={cls.label}>
             <span aria-hidden="true">Llegada</span>
@@ -225,7 +267,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
         <div className="grid grid-cols-2 items-end gap-3">
           <div className={cls.label}>
             <span>Huéspedes</span>
-            <Stepper label="Huéspedes" value={guests} onChange={setGuests} max={cabin?.capacity ?? 20} />
+            <Stepper label="Huéspedes" value={guests} onChange={setGuests} min={several ? chosen.length : 1} max={capacity} />
           </div>
           <p className="pb-3 text-sm text-sub">{nights ? `${nights} ${nights === 1 ? 'noche' : 'noches'}` : 'Elige las fechas'}</p>
         </div>
@@ -282,7 +324,7 @@ export function NewBookingForm({ prefill, onDone }: { prefill?: NewBookingPrefil
       <section className="flex flex-col gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">Cobro</h3>
         <label className={cls.label}>
-          Total de la estadía (CLP)
+          {several ? 'Total de la estadía, todas las cabañas (CLP)' : 'Total de la estadía (CLP)'}
           <input
             value={total ? formatCLP(toInt(total)).replace('$', '').trim() : ''}
             onChange={(e) => {

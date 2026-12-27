@@ -7,7 +7,7 @@ import { formatCLP } from '@/lib/money'
 import { createBlockAction, type BlockInput } from '../actions'
 import { useAdmin } from './admin-provider'
 import { BLOCK_CATEGORIES, CONTACT_CHANNELS, type BlockCategory, type BlockGuest } from './model'
-import { Stepper } from './new-booking-form'
+import { ALL_CABINS, Stepper } from './new-booking-form'
 import { cls } from './ui'
 
 /** firstNight y lastNight son noches incluidas. */
@@ -200,8 +200,8 @@ export function BlockForm({ prefill, onDone }: { prefill?: BlockPrefill; onDone:
 
       {category === 'reserva' && (
         <p className="-mt-2 text-[13px] leading-relaxed text-muted">
-          Queda en el calendario como <strong className="text-[#CDB9F0]">Reserva por fuera</strong> y te avisamos antes de que lleguen. Si quieres mandar un link de pago o el correo de confirmación,{' '}
-          <button type="button" onClick={() => openNewBooking({ cabinId: ids[0], checkIn: first || undefined, checkOut: last ? addDays(last, 1) : undefined })} className="text-amber underline underline-offset-2">
+          Queda en el calendario como <strong className="text-[#CDB9F0]">Reserva por fuera</strong>, el cliente aparece en <strong className="text-sub">Clientes</strong> y te avisamos antes de que lleguen. Si quieres mandar un link de pago o el correo de confirmación,{' '}
+          <button type="button" onClick={() => openNewBooking({ cabinId: ids.length > 1 ? ALL_CABINS : ids[0], checkIn: first || undefined, checkOut: last ? addDays(last, 1) : undefined })} className="text-amber underline underline-offset-2">
             crea una reserva completa
           </button>
           .

@@ -24,7 +24,7 @@ export default async function ClientsPage() {
         <Stat label="Clientes" value={real.length} hint="con al menos una estadía" />
         <Stat label="Volvieron" value={returning} hint={real.length ? `${Math.round((returning / real.length) * 100)}% de los clientes` : undefined} tone="amber" />
         <Stat label="Próximas llegadas" value={clients.filter((c) => c.nextStay || c.current).length} />
-        <Stat label="Total cobrado" value={formatCLP(spent)} hint="reservas de la web y manuales" />
+        <Stat label="Total cobrado" value={formatCLP(spent)} hint="web, manuales y por fuera" />
       </div>
       <ClientsTable
         clients={[...clients]

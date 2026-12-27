@@ -13,7 +13,7 @@ import { env } from '@/lib/env'
 import { getSettings } from '@/lib/settings'
 import { listPayments, logManualPayment, paypalClientId, receiptInReview, RECEIPTS_BUCKET, reviewReceipt, type Payment } from '@/lib/payments'
 import { isPayVia, transferReady } from '@/lib/pay-via'
-import { GUEST_TBD } from '@/lib/guests'
+import { GUEST_TBD, partyGuests, splitParty } from '@/lib/guests'
 import { sampleBooking } from '@/lib/emails/sample'
 import type { Booking } from '@/lib/types'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -23,9 +23,9 @@ import { toAdminBooking } from './_lib/queries'
 import { BLOCK_CATEGORIES, CHANNEL_NAME, type ActionResult, type AdminBooking, type BlockCategory, type BlockGuest } from './_components/model'
 
 const fail = (error: string): ActionResult => ({ ok: false, error })
-const done = (message?: string, id?: string): ActionResult => {
+const done = (message?: string, id?: string, ids?: string[]): ActionResult => {
   revalidatePath('/admin', 'layout')
-  return { ok: true, message, id }
+  return { ok: true, message, id, ids }
 }
 
 // ---------------------------------------------------------------- Sesión
@@ -86,10 +86,11 @@ export async function quoteAction(cabinId: string, checkIn: string, checkOut: st
 
 // ---------------------------------------------------------------- Reservas
 const NewBooking = z.object({
-  cabinId: z.string().uuid('Elige una cabaña'),
+  /** Con más de una (un grupo en ambas cabañas) se crea una reserva por cabaña y se reparten personas, total y abono. */
+  cabinIds: z.array(z.string().uuid('Elige una cabaña')).min(1, 'Elige una cabaña').max(10),
   checkIn: z.string().refine(isISODate, 'Elige la llegada'),
   checkOut: z.string().refine(isISODate, 'Elige la salida'),
-  guests: z.number().int().min(1).max(20),
+  guests: z.number().int().min(1).max(40),
   firstName: z.string().trim().default(''),
   lastName: z.string().trim().default(''),
   phone: z.string().trim().default(''),
@@ -107,6 +108,9 @@ const NewBooking = z.object({
   guestFills: z.boolean().default(false),
 })
 
+/** Reparte un monto en partes iguales; lo que sobra va en las primeras. */
+const splitAmount = (n: number, parts: number) => Array.from({ length: parts }, (_, i) => Math.floor(n / parts) + (i < n % parts ? 1 : 0))
+
 export async function createManualBookingAction(input: z.input<typeof NewBooking>): Promise<ActionResult> {
   await requireAdmin()
   const p = NewBooking.safeParse(input)
@@ -121,64 +125,81 @@ export async function createManualBookingAction(input: z.input<typeof NewBooking
   if (m.payLink && m.payVia === 'paypal' && !(await paypalClientId())) return fail('PayPal no está activado. Actívalo en Configuración o elige otro medio.')
   if (m.payLink && !['transferencia', 'mercadopago', 'paypal'].includes(m.payVia)) return fail('Con link se puede pagar por transferencia, Mercado Pago o PayPal.')
   const db = supabaseAdmin()
-  const { data: busy } = await db.rpc('cabin_busy_ranges', { p_cabin: m.cabinId, p_from: m.checkIn, p_to: m.checkOut })
-  if (busy && busy.length) return fail('Esas fechas ya están ocupadas en esa cabaña.')
+  const cabinIds = [...new Set(m.cabinIds)]
+  const { data: found } = await db.from('cabins').select('id, name, capacity').in('id', cabinIds).order('sort_order')
+  const cabins = (found ?? []) as { id: string; name: string; capacity: number }[]
+  if (cabins.length !== cabinIds.length) return fail('Elige una cabaña')
+  const several = cabins.length > 1
+  for (const c of cabins) {
+    const { data: busy } = await db.rpc('cabin_busy_ranges', { p_cabin: c.id, p_from: m.checkIn, p_to: m.checkOut })
+    if (busy && busy.length) return fail(several ? `Esas fechas ya están ocupadas en ${c.name}.` : 'Esas fechas ya están ocupadas en esa cabaña.')
+  }
   // Intentos vencidos sin pagar siguen "pendientes" hasta la limpieza: los cerramos para que no choquen.
-  await db.from('bookings').update({ status: 'expired' }).eq('cabin_id', m.cabinId).eq('status', 'pending').lte('expires_at', new Date().toISOString())
+  await db.from('bookings').update({ status: 'expired' }).in('cabin_id', cabinIds).eq('status', 'pending').lte('expires_at', new Date().toISOString())
   const nights = diffDays(m.checkIn, m.checkOut)
   const link = m.payLink
   const hours = Math.min(168, Math.max(1, st.payment_link_hours || 24))
   const paid = link ? 0 : Math.min(m.amountPaid, m.total)
   const deposit = link && m.depositAmount && m.depositAmount > 0 && m.depositAmount < m.total ? m.depositAmount : null
-  const { data, error } = await db
+  const people = several ? splitParty({ adults: m.guests, children: 0, pets: 0 }, cabins.map((c) => c.capacity)).map((p) => Math.max(1, partyGuests(p))) : [m.guests]
+  const totals = splitAmount(m.total, cabins.length)
+  const paids = splitAmount(paid, cabins.length)
+  const deposits = splitAmount(deposit ?? 0, cabins.length)
+  // Un solo insert: se crean todas o ninguna.
+  const { data: rows, error } = await db
     .from('bookings')
-    .insert({
-      cabin_id: m.cabinId,
+    .insert(cabins.map((c, i) => ({
+      cabin_id: c.id,
       check_in: m.checkIn,
       check_out: m.checkOut,
-      guests: m.guests,
+      guests: people[i],
       guest_first_name: m.firstName || GUEST_TBD,
       guest_last_name: m.lastName || '-',
       guest_email: m.email || '-',
       guest_phone: m.phone || '-',
       internal_notes: m.notes || null,
-      price_per_night: nights ? Math.round(m.total / nights) : m.total,
-      subtotal: m.total,
+      price_per_night: nights ? Math.round(totals[i] / nights) : totals[i],
+      subtotal: totals[i],
       cleaning_fee: 0,
-      total: m.total,
-      amount_paid: paid,
-      payment_method: paid > 0 ? m.payVia : null,
+      total: totals[i],
+      amount_paid: paids[i],
+      payment_method: paids[i] > 0 ? m.payVia : null,
       status: link ? 'pending' : 'confirmed',
       source: 'manual',
-      paid_at: paid > 0 ? new Date().toISOString() : null,
+      paid_at: paids[i] > 0 ? new Date().toISOString() : null,
       send_emails: link ? isEmail(m.email) : m.sendEmail && isEmail(m.email),
-      ...(link ? { expires_at: new Date(Date.now() + hours * 3600_000).toISOString(), ...(deposit ? { deposit_amount: deposit } : {}) } : {}),
-    })
+      ...(link ? { expires_at: new Date(Date.now() + hours * 3600_000).toISOString(), ...(deposit ? { deposit_amount: deposits[i] } : {}) } : {}),
+    })))
     .select('*')
-    .single()
   if (error) {
     if (error.message.includes('deposit_amount')) return fail('Falta actualizar la base de datos para los links de pago (corre el SQL de pagos en Supabase).')
     return fail(error.message.includes('bookings_no_overlap') ? 'Esas fechas ya están ocupadas.' : error.message)
   }
+  const created = cabins.map((c) => (rows as Booking[]).find((r) => r.cabin_id === c.id)!)
+  const ids = created.map((b) => b.id)
+  const codes = created.map((b) => b.code).join(' y ')
   // Aparte: si todavía no se corre el SQL de transferencias, la reserva igual se crea.
-  const { error: viaErr } = await db.from('bookings').update({ pay_via: m.payVia }).eq('id', data.id)
-  const booking = { ...data, pay_via: viaErr ? null : m.payVia } as Booking
+  const { error: viaErr } = await db.from('bookings').update({ pay_via: m.payVia }).in('id', ids)
   if (link) {
     let sent = ''
     if (m.sendEmail && isEmail(m.email)) {
-      const r = await sendPaymentLink(data.id).catch(() => null)
-      sent = r?.ok ? ' Le enviamos el link por correo.' : ' No se pudo enviar el correo: comparte el link por WhatsApp.'
+      let ok = true
+      for (const id of ids) ok = !!(await sendPaymentLink(id).catch(() => null))?.ok && ok
+      sent = ok ? ` Le enviamos ${several ? 'los links' : 'el link'} por correo.` : ` No se pudo enviar el correo: comparte ${several ? 'los links' : 'el link'} por WhatsApp.`
     }
-    return done(`Reserva ${data.code} apartada por ${hours} h esperando el pago.${sent}`, data.id)
+    return done(`${several ? 'Reservas' : 'Reserva'} ${codes} ${several ? 'apartadas' : 'apartada'} por ${hours} h esperando el pago.${sent}`, ids[0], ids)
   }
-  if (paid > 0) await logManualPayment(data.id, paid, m.payVia)
+  for (const [i, id] of ids.entries()) if (paids[i] > 0) await logManualPayment(id, paids[i], m.payVia)
   let note = ''
   if (m.sendEmail && isEmail(m.email)) {
-    await sendBookingConfirmed(booking, '').catch((e) => console.error(e))
-    if (paid > 0) await sendPaymentReceived(booking, paid).catch((e) => console.error(e))
+    for (const [i, b] of created.entries()) {
+      const booking = { ...b, pay_via: viaErr ? null : m.payVia } as Booking
+      await sendBookingConfirmed(booking, '').catch((e) => console.error(e))
+      if (paids[i] > 0) await sendPaymentReceived(booking, paids[i]).catch((e) => console.error(e))
+    }
     note = paid > 0 ? ' Le enviamos la confirmación y el pago recibido por correo.' : ' Le enviamos la confirmación por correo.'
   }
-  return done(`Reserva ${data.code} creada.${note}`, data.id)
+  return done(`${several ? 'Reservas' : 'Reserva'} ${codes} ${several ? 'creadas, una por cabaña' : 'creada'}.${note}`, ids[0], ids)
 }
 
 const Patch = z.object({

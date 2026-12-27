@@ -106,4 +106,4 @@ export function paymentState(b: Pick<Booking, 'total' | 'amount_paid' | 'status'
   return { label: 'Sin pago', tone: 'red' }
 }
 
-export type ActionResult = { ok: true; message?: string; id?: string } | { ok: false; error: string }
+export type ActionResult = { ok: true; message?: string; id?: string; ids?: string[] } | { ok: false; error: string }

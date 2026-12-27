@@ -24,6 +24,22 @@ export function toAdminBooking(b: BookingRow): AdminBooking {
   return { ...rest, cabin_name: cabins?.name ?? '' }
 }
 
+export function blockItem(k: BlockRow): CalItem {
+  const reserva = k.category === 'reserva'
+  return {
+    key: `k-${k.id}`,
+    kind: reserva ? 'offline' : 'block',
+    cabinId: k.cabin_id,
+    start: k.start_date,
+    end: k.end_date,
+    label: reserva ? k.guest?.name || k.reason || 'Reserva por fuera' : k.reason,
+    blockId: k.id,
+    reason: k.reason,
+    category: k.category,
+    guest: reserva ? k.guest : undefined,
+  }
+}
+
 /** Todo lo que ocupa noches entre [from, to): reservas vigentes, bloqueos y eventos de Booking/Airbnb. */
 export async function loadOccupancy(from: string, to: string) {
   const db = supabaseAdmin()
@@ -47,21 +63,7 @@ export async function loadOccupancy(from: string, to: string) {
       label: `${b.guest_first_name} ${b.guest_last_name !== '-' ? b.guest_last_name : ''}`.trim(),
       bookingId: b.id,
     })),
-    ...blocks.map<CalItem>((k) => {
-      const reserva = k.category === 'reserva'
-      return {
-        key: `k-${k.id}`,
-        kind: reserva ? 'offline' : 'block',
-        cabinId: k.cabin_id,
-        start: k.start_date,
-        end: k.end_date,
-        label: reserva ? k.guest?.name || k.reason || 'Reserva por fuera' : k.reason,
-        blockId: k.id,
-        reason: k.reason,
-        category: k.category,
-        guest: reserva ? k.guest : undefined,
-      }
-    }),
+    ...blocks.map(blockItem),
     ...((external.data ?? []) as ExternalRow[]).map<CalItem>((e) => {
       if (e.channel === 'hospitable') {
         const h = parseHospitableSummary(e.summary)
@@ -122,9 +124,9 @@ async function loadChannelGuests(from: string, to: string): Promise<Map<string, 
   return out
 }
 
-export type BlockRow = { id: string; cabin_id: string; start_date: string; end_date: string; reason: string; category: BlockCategory; guest?: BlockGuest }
+export type BlockRow = { id: string; cabin_id: string; start_date: string; end_date: string; reason: string; category: BlockCategory; guest?: BlockGuest; created_at?: string }
 
-const BLOCK_FULL = 'id, cabin_id, start_date, end_date, reason, category, guest_name, guest_phone, guest_email, guests, contact_channel, arrival_time, total, amount_paid, notes'
+const BLOCK_FULL = 'id, cabin_id, start_date, end_date, reason, category, guest_name, guest_phone, guest_email, guests, contact_channel, arrival_time, total, amount_paid, notes, created_at'
 
 /** Bloqueos entre [from, to). Si aún no se aplicó el SQL de avisos, se leen sin los datos del cliente. */
 export async function loadBlocks(from: string, to: string): Promise<BlockRow[]> {
@@ -138,6 +140,7 @@ export async function loadBlocks(from: string, to: string): Promise<BlockRow[]> 
       end_date: k.end_date,
       reason: k.reason,
       category: (k.category ?? 'otro') as BlockCategory,
+      created_at: k.created_at,
       guest: {
         name: k.guest_name ?? '',
         phone: k.guest_phone ?? '',
