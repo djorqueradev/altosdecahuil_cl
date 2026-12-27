@@ -3,13 +3,8 @@
 import { useState } from 'react'
 import { IconChat, IconMail } from '@/components/icons'
 import type { PayVia } from '@/lib/pay-via'
+import { payLinkText, waLink } from './guest-messages'
 import { cls } from './ui'
-
-/** Sin un teléfono válido, WhatsApp abre la lista de contactos para elegir a quién mandarlo. */
-function waLink(phone: string, text: string) {
-  const digits = phone.replace(/\D/g, '')
-  return `https://wa.me/${digits.length < 8 ? '' : digits}?text=${encodeURIComponent(text)}`
-}
 
 /** El link de pago de una reserva, listo para copiar, mandar por WhatsApp o por correo. */
 export function PayLinkBox({
@@ -44,17 +39,9 @@ export function PayLinkBox({
 }) {
   const url = `${typeof window === 'undefined' ? '' : window.location.origin}/reserva/${bookingId}/${receiptOnly ? 'transferencia' : 'pagar'}`
   const transfer = via === 'transferencia'
-  const how = via === 'paypal' ? 'PayPal' : 'Mercado Pago'
   const title = receiptOnly ? 'Link para subir el comprobante' : transfer ? 'Link para transferir' : 'Link de pago'
   const [copied, setCopied] = useState(false)
-  const hello = guestName && guestName !== 'Por completar' ? `Hola ${guestName}` : 'Hola'
-  const text = receiptOnly
-    ? `${hello}, te escribimos de Altos de Cahuil. Para dejar todo en orden con tu reserva (${summary}), sube aquí el comprobante de tu transferencia: ${url}`
-    : transfer
-    ? `${hello}, te escribimos de Altos de Cahuil. ${hold ? 'Para confirmar' : 'Para completar el pago de'} tu reserva (${summary}), transfiere ${amountText}. Los datos de la cuenta están aquí y ahí mismo subes el comprobante: ${url}`
-    : hold
-    ? `${hello}, te escribimos de Altos de Cahuil. Para confirmar tu reserva (${summary}), completa tus datos y paga ${amountText} con ${how} aquí: ${url}`
-    : `${hello}, te escribimos de Altos de Cahuil. Si quieres dejar pagado ${amountText} de tu reserva (${summary}), puedes hacerlo con ${how} aquí: ${url} (o al llegar, como prefieras).`
+  const text = payLinkText({ guestName, summary, amountText, via, hold, receiptOnly, url })
   const wa = waLink(phone, text)
 
   async function copy() {
