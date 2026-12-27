@@ -7,6 +7,8 @@ import { formatCLP } from '@/lib/money'
 import { clearChannelGuestAction, deleteBlockAction, openDatesAction, saveChannelGuestAction, updateBlockAction } from '../actions'
 import { BlockFields, blockInput, cleanGuest, EMPTY_GUEST, GuestFields } from './block-form'
 import { useAdmin } from './admin-provider'
+import { balanceHow, stayMessages, waLink } from './guest-messages'
+import { MessageButtons } from './message-buttons'
 import { Drawer } from './drawer'
 import { BLOCK_CATEGORIES, CHANNEL_NAME, CONTACT_CHANNELS, KIND_LABEL, type BlockCategory, type BlockGuest, type CalItem } from './model'
 import { cls } from './ui'
@@ -134,11 +136,22 @@ function ChannelGuestForm({ item, onDone, onCancel }: { item: CalItem; onDone: (
 }
 
 const CHANNEL_NAMES: string[] = Object.values(CHANNEL_NAME)
-const waLink = (phone: string) => `https://wa.me/${phone.replace(/\D/g, '')}`
 
-function GuestCard({ g }: { g: BlockGuest }) {
+function GuestCard({ g, item, cabinName }: { g: BlockGuest; item: CalItem; cabinName: string }) {
+  const { times } = useAdmin()
   const balance = Math.max(0, g.total - g.paid)
   const channel = CONTACT_CHANNELS.find((c) => c.id === g.channel)?.label
+  const messages = stayMessages({
+    name: g.name.split(' ')[0],
+    cabin: cabinName,
+    checkIn: item.start,
+    checkOut: item.end,
+    times,
+    today: todayInChile(),
+    total: g.total,
+    paid: g.paid,
+    balanceHow: balanceHow('otro', '', false),
+  }).filter((m) => m.id !== 'confirmacion' || item.kind === 'offline') // Airbnb y Booking ya le confirmaron
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-[#7B5EA7]/40 bg-[#7B5EA7]/[0.07] p-4 text-sm">
       <div>
@@ -148,11 +161,12 @@ function GuestCard({ g }: { g: BlockGuest }) {
       </div>
       {(g.phone || g.email) && (
         <div className="flex flex-wrap gap-2">
-          {g.phone && <a href={waLink(g.phone)} target="_blank" rel="noreferrer" className={cls.btnSm}>WhatsApp {g.phone}</a>}
+          {g.phone && <a href={waLink(g.phone, '')} target="_blank" rel="noreferrer" className={cls.btnSm}>WhatsApp {g.phone}</a>}
           {g.phone && <a href={`tel:${g.phone.replace(/[^\d+]/g, '')}`} className={cls.ghostSm}>Llamar</a>}
           {g.email && <a href={`mailto:${g.email}`} className={cls.ghostSm}>{g.email}</a>}
         </div>
       )}
+      {g.phone && <MessageButtons phone={g.phone} messages={messages} />}
       {g.total > 0 && (
         <div className="grid grid-cols-3 gap-2 rounded-xl bg-ink p-3">
           <div><p className="text-xs text-muted">Total</p><p className="font-semibold tabular-nums">{formatCLP(g.total)}</p></div>
@@ -194,7 +208,7 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
           {item.code && <div className="col-span-2"><p className="text-xs text-muted">Código en {channel}</p><p className="mt-0.5 font-semibold tracking-wide">{item.code}</p></div>}
         </section>
 
-        {isOffline && !editing && (item.guest?.name || item.guest?.phone ? <GuestCard g={item.guest} /> : (
+        {isOffline && !editing && (item.guest?.name || item.guest?.phone ? <GuestCard g={item.guest} item={item} cabinName={cabinName} /> : (
           <p className="rounded-2xl border border-[#7B5EA7]/40 bg-[#7B5EA7]/[0.07] p-4 text-sm text-sub">Esta reserva aún no tiene los datos del cliente. Tócala en «Editar datos de la reserva» para agregar nombre, teléfono y monto.</p>
         ))}
         {isBlock && (editing ? (
@@ -228,7 +242,7 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
           <ChannelGuestForm item={item} onDone={onClose} onCancel={() => setEditing(false)} />
         ) : (
           <>
-            {item.guest && <GuestCard g={item.guest} />}
+            {item.guest && <GuestCard g={item.guest} item={item} cabinName={cabinName} />}
             {isClosed && <p className="text-sm leading-relaxed text-sub">¿Es una reserva? Agrega los datos del huésped y estas noches quedan como <strong className="text-cream">reserva de {channel}</strong>: se bloquean en la web y en el otro canal, y te avisamos antes de que lleguen.</p>}
             <button type="button" onClick={() => setEditing(true)} className={`${item.guest ? cls.ghostSm : cls.btnSm} self-start`}>
               {item.guest ? 'Editar datos del huésped' : 'Agregar datos del huésped'}

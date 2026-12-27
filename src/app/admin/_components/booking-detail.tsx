@@ -13,6 +13,8 @@ import type { Payment } from '@/lib/payments'
 import { payViaOf } from '@/lib/pay-via'
 import { missingReceiptOf, RECEIPT_ALERT } from '@/lib/receipts'
 import { PayLinkBox } from './pay-link-box'
+import { balanceHow, payLinkText, stayMessages, waLink, type GuestMessage } from './guest-messages'
+import { MessageButtons } from './message-buttons'
 import { ReceiptReview } from './receipt-review'
 import { useAdmin } from './admin-provider'
 import { Drawer } from './drawer'
@@ -24,12 +26,6 @@ const toInt = (v: string) => Math.max(0, Math.round(Number(v.replace(/[^\d]/g, '
 const clean = (v: string | null | undefined) => (v && v !== '-' ? v : '')
 
 const validEmailOf = (b: AdminBooking) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean(b.guest_email))
-
-function waLink(phone: string, text: string) {
-  const digits = phone.replace(/\D/g, '')
-  if (digits.length < 8) return null
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
-}
 
 export function BookingDetail({ booking: initial, onClose }: { booking: AdminBooking; onClose: () => void }) {
   const { run, times } = useAdmin()
@@ -94,7 +90,28 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
   const phone = clean(b.guest_phone)
   const email = clean(b.guest_email)
   const validEmail = validEmailOf(b)
-  const wa = phone ? waLink(phone, `Hola ${b.guest_first_name}, te escribimos de Altos de Cahuil por tu reserva ${b.code} (${formatDate(b.check_in)} → ${formatDate(b.check_out)}).`) : null
+  const wa = phone.replace(/\D/g, '').length >= 8 ? waLink(phone, `Hola ${b.guest_first_name}, te escribimos de Altos de Cahuil por tu reserva ${b.code} (${formatDate(b.check_in)} → ${formatDate(b.check_out)}).`) : null
+
+  const stayUrl = `${typeof window === 'undefined' ? '' : window.location.origin}/reserva/${b.id}`
+  const summary = `${b.cabin_name}, ${formatDate(b.check_in)} al ${formatDate(b.check_out)}`
+  const messages: GuestMessage[] =
+    b.status === 'confirmed'
+      ? stayMessages({
+          name: b.guest_first_name,
+          cabin: b.cabin_name,
+          checkIn: b.check_in,
+          checkOut: b.check_out,
+          times,
+          today: todayStr,
+          total: b.total,
+          paid: b.amount_paid,
+          code: b.code,
+          bookingUrl: stayUrl,
+          balanceHow: review ? null : balanceHow(via, `${stayUrl}/pagar`, pays.transferReady),
+        })
+      : held && !review && online && !transferMissing
+        ? [{ id: 'pago', label: 'Link de pago', suggested: true, text: payLinkText({ guestName: b.guest_first_name, summary, amountText: linkAmount, via, hold: true, url: `${stayUrl}/pagar` }) }]
+        : []
 
   async function act<T extends { ok: boolean }>(fn: () => Promise<T>, closeAfter = false) {
     setBusy(true)
@@ -153,6 +170,7 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
             {email && <a href={`mailto:${email}`} className={cls.ghostSm}><IconMail size={14} /> {email}</a>}
             {!wa && !phone && !email && <p className="text-sm text-muted">Sin datos de contacto.</p>}
           </div>
+          <MessageButtons phone={phone} messages={messages} />
           {b.guest_document && <p className="text-xs text-muted">RUT / pasaporte: {b.guest_document}</p>}
           {b.status === 'confirmed' && validEmail && (
             <button
@@ -223,7 +241,7 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
           )}
 
           {needsReceipt && (
-            <PayLinkBox bookingId={b.id} guestName={b.guest_first_name} phone={phone} summary={`${b.cabin_name}, ${formatDate(b.check_in)} al ${formatDate(b.check_out)}`} amountText="" receiptOnly />
+            <PayLinkBox bookingId={b.id} guestName={b.guest_first_name} phone={phone} summary={summary} amountText="" receiptOnly />
           )}
 
           {active && balance > 0 && !review && online && !transferMissing && (
@@ -232,7 +250,7 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
                 bookingId={b.id}
                 guestName={b.guest_first_name}
                 phone={phone}
-                summary={`${b.cabin_name}, ${formatDate(b.check_in)} al ${formatDate(b.check_out)}`}
+                summary={summary}
                 amountText={linkAmount}
                 via={via}
                 hold={b.status === 'pending'}
