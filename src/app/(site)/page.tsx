@@ -2,6 +2,7 @@ import Image from 'next/image'
 import { ReviewsSection } from '@/components/listings'
 import Link from 'next/link'
 import { CabinPrice } from '@/components/cabin-price'
+import { HeroVideo } from '@/components/hero-video'
 import { IconCar, IconDeck, IconFire, IconKitchen } from '@/components/icons'
 import { Reveal } from '@/components/reveal'
 import { SearchBar } from '@/components/search-bar'
@@ -23,17 +24,21 @@ export default async function HomePage() {
     <main>
       {/* HERO */}
       <section className="relative flex min-h-[760px] flex-col overflow-hidden md:min-h-[900px]">
-        <Image
-          src="/fotos/hero_lobos.jpg"
-          alt="Atardecer frente a los roqueríos de Punta de Lobos"
-          fill
-          priority
-          sizes="100vw"
-          className="fx-hero-img object-cover object-[center_42%]"
-        />
+        {/* En celular se recorta cielo por arriba para que los roqueríos queden sobre el buscador */}
+        <div className="fx-hero-img absolute inset-x-0 bottom-0 h-[138%] sm:h-full">
+          <Image
+            src="/fotos/punta_de_lobos.jpg"
+            alt="Los roqueríos de Punta de Lobos entre cactus y olas"
+            fill
+            priority
+            sizes="(max-width: 640px) 240vw, 100vw"
+            className="object-cover object-[38%_60%]"
+          />
+          <HeroVideo src="/video/punta_de_lobos.mp4" mobileSrc="/video/punta_de_lobos_movil.mp4" className="object-cover object-[38%_60%]" />
+        </div>
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-[linear-gradient(180deg,rgba(18,16,14,.55)_0%,rgba(18,16,14,.05)_35%,rgba(18,16,14,.15)_60%,rgba(18,16,14,.92)_100%)]"
+          className="absolute inset-0 bg-[linear-gradient(180deg,rgba(18,16,14,.55)_0%,rgba(18,16,14,.2)_35%,rgba(18,16,14,.35)_60%,rgba(18,16,14,.92)_100%)]"
         />
         <SiteHeader overlay />
         <div className="relative mx-auto mt-auto flex w-full max-w-[1440px] flex-col gap-10 px-5 pb-14 pt-40 md:px-[5%]">
