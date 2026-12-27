@@ -82,7 +82,13 @@ async function syncFeed(feed: Feed): Promise<SyncResult> {
     const otherRes = new Set((others ?? []).map((o) => `${o.start_date}|${o.end_date}`))
     // Si en el panel le pusieron huésped a un cierre, es una reserva de verdad: bloquea la web y el otro canal.
     const withGuest = await relinkChannelGuests(feed, events, minDate)
-    const isRes = (e: (typeof events)[number]) => (isReservationEvent(feed.channel, e.summary, e.start, e.end) || withGuest.has(e.uid)) && !otherRes.has(`${e.start}|${e.end}`)
+    // Un "Reserved" de Airbnb nunca es un eco (los devuelve como "Not available"). Sin esta excepción, los dos canales
+    // se descartan entre sí al leerse a la vez y la reserva deja de bloquear.
+    const isRes = (e: (typeof events)[number]) => {
+      const reservation = isReservationEvent(feed.channel, e.summary, e.start, e.end)
+      if (feed.channel === 'airbnb' && reservation) return true
+      return (reservation || withGuest.has(e.uid)) && !otherRes.has(`${e.start}|${e.end}`)
+    }
 
     // Reservas que aparecen por primera vez (no en la primera lectura del calendario): aviso al celular.
     let fresh: typeof events = []
