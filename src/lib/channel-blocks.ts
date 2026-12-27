@@ -1,4 +1,5 @@
 import 'server-only'
+import { channelCalendarUrl } from '@/lib/channel-links'
 import { todayInChile } from '@/lib/dates'
 import { sendOwnerAlert } from '@/lib/email'
 import { notifyAdmins } from '@/lib/push'
@@ -20,15 +21,11 @@ export type PendingBlock = {
 const NAME = { airbnb: 'Airbnb', booking: 'Booking.com' } as const
 
 function linkFor(channel: 'airbnb' | 'booking', icalUrl: string): ChannelLink {
-  if (channel === 'airbnb') {
-    const id = /ical\/(\d+)\.ics/.exec(icalUrl)?.[1]
-    return {
-      channel,
-      url: id ? `https://www.airbnb.cl/multicalendar/${id}` : 'https://www.airbnb.cl/multicalendar',
-      steps: 'Disponibilidad → Conectar calendarios → el de Altos de Cahuil → Actualizar calendario',
-    }
-  }
-  return { channel, url: 'https://admin.booking.com/', steps: 'Tarifas y disponibilidad → Sincronizar calendarios → Importar ahora' }
+  const steps =
+    channel === 'airbnb'
+      ? 'Disponibilidad → Conectar calendarios → el de Altos de Cahuil → Actualizar calendario'
+      : 'Tarifas y disponibilidad → Sincronizar calendarios → Importar ahora'
+  return { channel, url: channelCalendarUrl(channel, icalUrl), steps }
 }
 
 /** Lista para "Hoy": cada reserva con los canales que aún no la bloquean y cómo forzarlo. */

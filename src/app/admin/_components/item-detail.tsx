@@ -167,7 +167,7 @@ function GuestCard({ g }: { g: BlockGuest }) {
 
 /** Detalle de un bloqueo, de un cierre o de una reserva importada de Booking/Airbnb. */
 export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinName: string; onClose: () => void }) {
-  const { run } = useAdmin()
+  const { run, openBlock } = useAdmin()
   const [busy, setBusy] = useState(false)
   const [showOpen, setShowOpen] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -243,9 +243,18 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
               {item.channel === 'booking' ? ' (por ejemplo, "habitaciones a la venta" en 0)' : ''}, o que las bloqueaste en {channel}.
             </p>
             <p className="text-sm leading-relaxed text-sub">
-              Lo ideal es abrirlas en {channel}. Si no quieres esperar, ábrelas aquí y la web y el otro canal las verán libres.
+              Estos cierres no se copian: donde la {cabinName} esté libre, <strong className="text-cream">sigue a la venta</strong>. Si no quieres recibir a nadie, bloquéala aquí y se cierra en todos lados. Si fue un error, ábrela en {channel}.
             </p>
-            <a href={CHANNEL_LINK[item.channel ?? 'booking']} target="_blank" rel="noreferrer" className={`${cls.ghostSm} self-start`}>Ir a {channel} ↗</a>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openBlock({ cabinId: item.cabinId, firstNight: item.start < todayInChile() ? todayInChile() : item.start, lastNight: addDays(item.end, -1) })}
+                className={cls.btnSm}
+              >
+                Bloquear {cabinName} en todos lados
+              </button>
+              <a href={item.channelUrl ?? CHANNEL_LINK[item.channel ?? 'booking']} target="_blank" rel="noreferrer" className={cls.ghostSm}>{item.channel === 'airbnb' ? `${cabinName} en Airbnb` : `Ir a ${channel}`} ↗</a>
+            </div>
             <OpenDatesForm item={item} onDone={onClose} />
           </>
         )}

@@ -4,8 +4,10 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { IconBell, IconCalendar, IconTv } from '@/components/icons'
 import type { Notice } from '@/lib/notices'
+import { useAdmin } from './admin-provider'
 import { Drawer } from './drawer'
 import { PushToggle } from './push-toggle'
+import { cls } from './ui'
 
 const SEEN_KEY = 'avisos-vistos'
 const SEEN_EVENT = 'ac:avisos-vistos'
@@ -67,6 +69,7 @@ const DAY_LABEL = (today: string, d: string) => {
 }
 
 export function NoticesDrawer({ open, onClose, notices, today, noticeDays }: { open: boolean; onClose: () => void; notices: Notice[]; today: string; noticeDays: number }) {
+  const { openBlock } = useAdmin()
   const groups: { label: string; items: Notice[] }[] = []
   for (const n of notices) {
     const label = DAY_LABEL(today, n.date)
@@ -80,7 +83,7 @@ export function NoticesDrawer({ open, onClose, notices, today, noticeDays }: { o
       open={open}
       onClose={onClose}
       title="Avisos"
-      subtitle={`Llegadas de ${noticeDays === 0 ? 'hoy' : `hoy y los próximos ${noticeDays} ${noticeDays === 1 ? 'día' : 'días'}`} (web, manuales, por fuera, Airbnb y Booking) y la recarga de DIRECTV.`}
+      subtitle={`Llegadas de ${noticeDays === 0 ? 'hoy' : `hoy y los próximos ${noticeDays} ${noticeDays === 1 ? 'día' : 'días'}`} (web, manuales, por fuera, Airbnb y Booking), la recarga de DIRECTV y cabañas cerradas solo en Airbnb.`}
       width={460}
     >
       <div className="flex flex-col gap-5">
@@ -90,8 +93,8 @@ export function NoticesDrawer({ open, onClose, notices, today, noticeDays }: { o
               <h3 className="text-xs font-semibold uppercase tracking-[1.5px] text-muted first-letter:uppercase">{g.label}</h3>
               <ul className="flex flex-col gap-2">
                 {g.items.map((n) => (
-                  <li key={n.key}>
-                    <Link href={n.href} onClick={onClose} className={`flex items-start gap-3 rounded-xl border p-3.5 transition-colors hover:border-cream/25 ${TONE[n.tone]}`}>
+                  <li key={n.key} className={`rounded-xl border transition-colors hover:border-cream/25 ${TONE[n.tone]}`}>
+                    <Link href={n.href} onClick={onClose} className="flex items-start gap-3 p-3.5">
                       <span aria-hidden="true" className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${n.type === 'tv' ? 'bg-[#4A1F1A] text-[#F9CFC9]' : n.type === 'block' ? 'bg-surface-2 text-sub' : 'bg-amber/15 text-amber-light'}`}>
                         {n.type === 'tv' ? <IconTv size={16} /> : <IconCalendar size={16} />}
                       </span>
@@ -100,13 +103,27 @@ export function NoticesDrawer({ open, onClose, notices, today, noticeDays }: { o
                         <span className="mt-0.5 block text-[13px] leading-relaxed text-sub">{n.body}</span>
                       </span>
                     </Link>
+                    {(n.block || n.links) && (
+                      <div className="flex flex-wrap items-center gap-2 px-3.5 pb-3.5">
+                        {n.block && (
+                          <button type="button" onClick={() => { onClose(); openBlock(n.block) }} className={cls.btnSm}>{n.block.label}</button>
+                        )}
+                        {n.links?.map((l) =>
+                          l.external ? (
+                            <a key={l.label} href={l.href} target="_blank" rel="noreferrer" className={cls.ghostSm}>{l.label} ↗</a>
+                          ) : (
+                            <Link key={l.label} href={l.href} onClick={onClose} className={cls.ghostSm}>{l.label}</Link>
+                          ),
+                        )}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
             </section>
           ))
         ) : (
-          <p className="rounded-xl border border-cream/[0.07] bg-surface px-4 py-6 text-center text-sm text-muted">Nada por ahora. Aquí aparecerán las llegadas próximas y cuándo recargar DIRECTV.</p>
+          <p className="rounded-xl border border-cream/[0.07] bg-surface px-4 py-6 text-center text-sm text-muted">Nada por ahora. Aquí aparecerán las llegadas próximas, cuándo recargar DIRECTV y si una cabaña quedó cerrada solo en Airbnb.</p>
         )}
         <div className="flex flex-col gap-3 border-t border-cream/[0.06] pt-4">
           <PushToggle compact />

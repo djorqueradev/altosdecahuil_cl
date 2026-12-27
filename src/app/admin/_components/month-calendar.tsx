@@ -172,19 +172,19 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
   }
 
   // Abrir una reserva al llegar desde el calendario del teléfono (o desde un aviso)
-  const opened = useRef(false)
+  const opened = useRef<string | null>(null)
   const openAnyRef = useRef<((it: CalItem) => void) | null>(null)
   useEffect(() => {
-    if (opened.current || !openId) return
+    if (!openId || opened.current === openId) return
     const b = bookingById[openId]
     if (b) {
-      opened.current = true
+      opened.current = openId
       openBooking(b)
       return
     }
     const it = items.find((x) => x.key === openId || x.blockId === openId || x.eventId === openId)
     if (it) {
-      opened.current = true
+      opened.current = openId
       openAnyRef.current?.(it)
     }
   }, [openId, bookingById, openBooking, items])
