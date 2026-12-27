@@ -362,7 +362,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                 })
                 const rows = Math.max(1, rowsEnd.length)
                 return (
-                  <div key={c.id} className={`grid ${single ? 'grid-cols-1' : 'grid-cols-[36px_minmax(0,1fr)] md:grid-cols-[52px_minmax(0,1fr)]'} ${!single && c !== lanes[lanes.length - 1] ? '' : 'pb-1'}`}>
+                  <div key={c.id} className={`grid ${single ? 'grid-cols-1' : 'grid-cols-[36px_minmax(0,1fr)] md:grid-cols-[52px_minmax(0,1fr)]'} ${c === lanes[0] ? '' : 'border-t border-cream/15'} ${c === lanes[lanes.length - 1] ? 'pb-1' : ''}`}>
                     {!single && (
                       <span title={c.name} className="flex items-center justify-center border-r border-cream/[0.04]">
                         <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.5px] text-sub md:text-[11px]">{shortName(c.name)}</span>
@@ -412,7 +412,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
                             key={it.key + ws}
                             type="button"
                             onClick={() => (it.bookingId && bookingById[it.bookingId] ? openBooking(bookingById[it.bookingId]) : openItem(it, c.name))}
-                            title={`${it.label} · ${KIND_LABEL[it.kind]} · llega ${formatDate(it.start)} desde ${times.checkIn} → sale ${formatDate(it.end)} hasta ${times.checkOut} · ${nightsOf(it.start, it.end)}`}
+                            title={`${c.name} · ${it.label} · ${KIND_LABEL[it.kind]} · llega ${formatDate(it.start)} desde ${times.checkIn} → sale ${formatDate(it.end)} hasta ${times.checkOut} · ${nightsOf(it.start, it.end)}`}
                             className={`fx-bar relative z-10 my-1 flex min-w-0 items-center overflow-hidden px-1.5 text-left text-[11px] font-semibold leading-none shadow-[0_1px_2px_rgba(0,0,0,.35)] md:px-2.5 md:text-[12.5px] ${!contL && markDays.has(it.start) ? '!pl-6 md:!pl-7' : ''} ${KIND_BAR[it.kind]} ${contL ? 'rounded-l-none' : 'rounded-l-md'} ${contR ? 'rounded-r-none' : 'rounded-r-md'} ${past ? 'opacity-50' : ''}`}
                             style={{ gridColumn: `${s} / ${e}`, gridRow: row + 1 }}
                           >
