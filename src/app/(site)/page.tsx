@@ -24,17 +24,16 @@ export default async function HomePage() {
     <main>
       {/* HERO */}
       <section className="relative flex min-h-[760px] flex-col overflow-hidden md:min-h-[900px]">
-        {/* En celular se recorta cielo por arriba para que los roqueríos queden sobre el buscador */}
-        <div className="fx-hero-img absolute inset-x-0 bottom-0 h-[138%] sm:h-full">
+        <div className="fx-hero-img absolute inset-0">
           <Image
             src="/fotos/punta_de_lobos.jpg"
             alt="Los roqueríos de Punta de Lobos entre cactus y olas"
             fill
             priority
-            sizes="(max-width: 640px) 240vw, 100vw"
-            className="object-cover object-[38%_60%]"
+            sizes="(max-width: 640px) 240vw, (max-width: 1440px) 140vw, 100vw"
+            className="object-cover object-[46%_50%] sm:object-[35%_50%] lg:object-left"
           />
-          <HeroVideo src="/video/punta_de_lobos.mp4" mobileSrc="/video/punta_de_lobos_movil.mp4" className="object-cover object-[38%_60%]" />
+          <HeroVideo src="/video/punta_de_lobos.mp4" mobileSrc="/video/punta_de_lobos_movil.mp4" className="object-cover object-[46%_50%] sm:object-[35%_50%] lg:object-left" />
         </div>
         <div
           aria-hidden="true"
