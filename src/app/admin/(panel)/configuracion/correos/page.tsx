@@ -32,6 +32,7 @@ export default async function EmailsPage(props: PageProps<'/admin/configuracion/
     'guest-cancelled': true,
     'guest-payment-link': true,
     'guest-payment-received': true,
+    'guest-balance': s.email_balance,
     'guest-receipt-received': true,
     'guest-receipt-rejected': true,
     'owner-new': true,
@@ -112,6 +113,10 @@ export default async function EmailsPage(props: PageProps<'/admin/configuracion/
                   antes del check-in
                 </span>
               </span>
+            </label>
+            <label className="flex items-start gap-3">
+              <input type="checkbox" name="email_balance" defaultChecked={s.email_balance} className="mt-0.5 h-5 w-5 shrink-0 accent-amber" />
+              <span><span className="font-medium text-cream">Saldo por pagar</span><br /><span className="text-muted">El día de llegada, a la hora del check-in ({s.check_in_from.trim() || '14:00'}), si queda algo por pagar.</span></span>
             </label>
             <label className="flex items-start gap-3">
               <input type="checkbox" name="email_thanks" defaultChecked={s.email_thanks} className="mt-0.5 h-5 w-5 shrink-0 accent-amber" />

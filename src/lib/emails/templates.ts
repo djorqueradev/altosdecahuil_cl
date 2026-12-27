@@ -40,6 +40,7 @@ export type TemplateId =
   | 'guest-cancelled'
   | 'guest-payment-link'
   | 'guest-payment-received'
+  | 'guest-balance'
   | 'guest-receipt-received'
   | 'guest-receipt-rejected'
   | 'owner-new'
@@ -52,6 +53,7 @@ export const TEMPLATES: { id: TemplateId; to: 'huésped' | 'ustedes'; name: stri
   { id: 'guest-reminder', to: 'huésped', name: 'Recordatorio de llegada', when: 'Unos días antes del check-in (por defecto 3), con la dirección, horarios y cómo avisar la hora de llegada.' },
   { id: 'guest-payment-link', to: 'huésped', name: 'Link de pago', when: 'Cuando le mandan el link desde el panel: puede pagar el abono o el total (o el saldo, si ya abonó), con el medio que eligieron.' },
   { id: 'guest-payment-received', to: 'huésped', name: 'Pago recibido', when: 'Cuando se acredita un pago: por el link, al aprobar una transferencia o al registrarlo en el panel.' },
+  { id: 'guest-balance', to: 'huésped', name: 'Saldo por pagar', when: 'El día de llegada, a la hora del check-in, si todavía queda algo por pagar.' },
   { id: 'guest-receipt-received', to: 'huésped', name: 'Comprobante recibido', when: 'Cuando el huésped sube el comprobante de su transferencia y queda por revisar.' },
   { id: 'guest-receipt-rejected', to: 'huésped', name: 'Comprobante con problemas', when: 'Cuando rechazan un comprobante en el panel, para que lo vuelva a subir.' },
   { id: 'guest-thanks', to: 'huésped', name: 'Gracias por tu visita', when: 'El mismo día de salida, después de la hora de check-out, invitando a volver a reservar directo.' },
@@ -731,6 +733,56 @@ export function guestPaymentReceived(ctx: EmailContext, paid: number): Email {
   }
 }
 
+/** Empezó la estadía y queda saldo: cómo pagarlo, según el medio elegido en el panel. */
+export function guestBalance(ctx: EmailContext): Email {
+  const { booking: b, cabin, settings: s, siteUrl } = ctx
+  const due = formatCLP(b.total - b.amount_paid)
+  const via = payViaOf(b, transferReady(s))
+  const how =
+    via === 'transferencia'
+      ? { text: 'Se paga por transferencia: en tu página de pago están los datos de la cuenta y ahí mismo adjuntas el comprobante.', cta: 'Ver datos y subir comprobante', hint: 'Por transferencia' }
+      : via === 'efectivo'
+        ? { text: 'Quedamos en que lo pagas en efectivo: puedes entregarlo a quien te recibe.', cta: null, hint: 'En efectivo' }
+        : via === 'otro'
+          ? { text: 'Escríbenos por WhatsApp y coordinamos el pago.', cta: null, hint: 'A coordinar' }
+          : { text: `Puedes pagarlo ahora con ${via === 'paypal' ? 'PayPal' : 'Mercado Pago'}.`, cta: `Pagar saldo ${due}`, hint: `Con ${via === 'paypal' ? 'PayPal' : 'Mercado Pago'}` }
+  const helpWa = wa(s.whatsapp, `Hola, tengo una consulta sobre el saldo de mi reserva ${b.code}.`)
+  const subject = `Saldo de tu estadía: ${due} · ${b.code}`
+  const preheader = `Ya empezó tu estadía en ${cabin.name}. Queda un saldo de ${due}.`
+  const body =
+    eyebrow('Saldo de tu reserva') +
+    h1(`¡Que disfrutes tu estadía, ${b.guest_first_name}!`) +
+    p(`Ya empezó tu estadía en <strong>${esc(cabin.name)}</strong> y queda un saldo de <strong>${due}</strong>. ${how.text}`) +
+    codePill(b.code) +
+    details(
+      [
+        { label: 'Total de la estadía', value: formatCLP(b.total) },
+        ...(b.amount_paid > 0 ? [{ label: 'Abonado', value: formatCLP(b.amount_paid) }] : []),
+        { label: 'Saldo por pagar', value: due, strong: true, hint: how.hint },
+      ],
+      { title: 'Tu pago' },
+    ) +
+    (how.cta ? buttons(button(payUrl(siteUrl, b), how.cta)) : '') +
+    divider() +
+    p('Si ya lo pagaste o tienes dudas, escríbenos y lo revisamos.', { mb: 10 }) +
+    buttons(button(helpWa, 'Escribir por WhatsApp', 'dark'))
+  return {
+    subject,
+    preheader,
+    html: layout({ title: subject, preheader, body, footer: footer(ctx, `Recibes este correo por tu reserva ${b.code}`) }),
+    text: text(
+      `Hola ${b.guest_first_name}:`,
+      '',
+      `Ya empezó tu estadía en ${cabin.name} y queda un saldo de ${due} (reserva ${b.code}). ${how.text}`,
+      how.cta && `${via === 'transferencia' ? 'Datos y comprobante' : 'Pagar'}: ${payUrl(siteUrl, b)}`,
+      '',
+      `Si ya lo pagaste o tienes dudas, escríbenos: ${helpWa}`,
+      '',
+      textFooter({ siteUrl, settings: s }),
+    ),
+  }
+}
+
 /** Subió el comprobante de su transferencia: queda por revisar. */
 export function guestReceiptReceived(ctx: EmailContext, amount: number): Email {
   const { booking: b, cabin, settings: s, siteUrl } = ctx
@@ -796,6 +848,8 @@ export function renderTemplate(id: TemplateId, ctx: EmailContext): Email {
       const half = Math.round(ctx.booking.total / 2)
       return guestPaymentReceived({ ...ctx, booking: { ...ctx.booking, amount_paid: ctx.booking.total } }, half)
     }
+    case 'guest-balance':
+      return guestBalance({ ...ctx, booking: { ...ctx.booking, source: 'manual', amount_paid: Math.round(ctx.booking.total / 2), ...(transferReady(ctx.settings) ? { pay_via: 'transferencia', payment_method: 'transferencia' } : {}) } })
     case 'guest-receipt-received':
       return guestReceiptReceived(ctx, ctx.booking.total)
     case 'guest-receipt-rejected':
