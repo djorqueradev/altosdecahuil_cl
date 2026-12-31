@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
+import { syncChannels } from '@/lib/sync'
 import { isEmailInboxToken, processInboundEmail, type InboundMessage, type ProcessResult } from '@/lib/channel-inbox'
 import { logError } from '@/lib/errors'
 
@@ -31,6 +32,12 @@ export async function POST(req: Request) {
       await logError({ category: 'sincronizacion', message: 'Error leyendo un correo de Airbnb/Booking', error: e, context: { asunto: msg.subject }, key: 'inbox-crash' })
       results.push({ id: msg.id, status: 'fallido', message: 'Error interno' })
     }
+  }
+  // Llegó algo nuevo de Airbnb/Booking: releer sus calendarios apenas respondemos (sin hacer esperar al script)
+  if (results.some((r) => r.status !== 'duplicado')) {
+    after(async () => {
+      await syncChannels().catch((e) => logError({ category: 'sincronizacion', message: 'No se pudo releer los calendarios tras un correo', error: e, key: 'inbox-sync' }))
+    })
   }
   return NextResponse.json({ ok: true, results })
 }

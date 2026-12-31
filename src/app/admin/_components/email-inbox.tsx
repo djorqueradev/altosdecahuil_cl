@@ -87,7 +87,7 @@ export function EmailInbox({ script, missing, lastAt, rows }: Props) {
         {lastAt ? <Badge tone="green">Funcionando · último correo {when(lastAt)}</Badge> : <Badge tone="gray">Todavía no llega ningún correo</Badge>}
       </div>
       <ol className="list-decimal space-y-1.5 pl-5 text-sub">
-        <li>Entra a <strong className="text-cream">script.google.com</strong> con la cuenta de Gmail que recibe los correos de Airbnb y Booking, y crea un <strong className="text-cream">Proyecto nuevo</strong>.</li>
+        <li>Entra a <strong className="text-cream">script.google.com</strong> con la cuenta de Gmail que recibe los correos de Airbnb y Booking. Si ya tienes el proyecto <strong className="text-cream">Altos_sync</strong>, ábrelo (este script lo reemplaza); si no, crea un <strong className="text-cream">Proyecto nuevo</strong>.</li>
         <li>Borra lo que aparece, pega el script de abajo y guarda (ícono de disquete).</li>
         <li>Arriba elige la función <strong className="text-cream">instalar</strong> y toca <strong className="text-cream">Ejecutar</strong>. Google te pedirá permiso para leer el correo: acéptalo (el script solo busca correos de airbnb.com y booking.com).</li>
         <li>Listo: revisa el correo cada minuto. Cuando llegue una reserva, aparece aquí y en el calendario.</li>
