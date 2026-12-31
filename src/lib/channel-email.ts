@@ -14,6 +14,8 @@ export type ParsedEmail = {
   guestName: string | null
   guests: number | null
   total: number | null
+  /** Número del anuncio de Airbnb (o de la propiedad en Booking) si aparece en los enlaces del correo. */
+  listingIds: string[]
   /** Faltan para poder crear la reserva. */
   missing: string[]
 }
@@ -79,12 +81,18 @@ export function findDate(text: string, ref: Date): string | null {
 }
 
 /** Fecha que aparece justo después de una etiqueta (Llegada, Check-in…). */
-function dateAfter(text: string, label: RegExp, ref: Date): string | null {
+function dateAfter(text: string, label: RegExp, ref: Date, after?: string | null): string | null {
   const re = new RegExp(label.source, 'gi')
   for (const m of text.matchAll(re)) {
-    const tail = text.slice(m.index! + m[0].length, m.index! + m[0].length + 90)
-    const d = findDate(tail, ref)
-    if (d) return d
+    let tail = text.slice(m.index! + m[0].length, m.index! + m[0].length + 120)
+    // "Llegada Salida / sáb, 2 ene 2027 dom, 3 ene 2027": la salida es la primera fecha posterior a la llegada
+    for (let k = 0; k < 4 && tail; k++) {
+      const d = findDate(tail, ref)
+      if (!d) break
+      if (!after || d > after) return d
+      const at = tail.search(/\d{1,2}\s*(?:de\s+)?[a-záéíóú]{3}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4}/i)
+      tail = at >= 0 ? tail.slice(at + 6) : ''
+    }
   }
   return null
 }
@@ -117,7 +125,7 @@ const addDaysIso = (d: string, n: number) => {
 
 /** "$120.000", "CLP 120.000", "120.000 CLP", "$ 1.250.000" → pesos enteros. */
 export function parseAmount(s: string): number | null {
-  const m = s.match(/(?:clp|\$)\s*([\d][\d.,]*)|([\d][\d.,]*)\s*clp/i)
+  const m = s.match(/(?:clp|\$)\s*([\d][\d.,]*)|([\d][\d.,]*)\s*(?:clp|\$)/i)
   const raw = m?.[1] ?? m?.[2]
   if (!raw) return null
   const clean = raw.replace(/[.,](\d{1,2})$/, '').replace(/[.,]/g, '') // sin decimales
@@ -187,7 +195,7 @@ export function parseChannelEmail(input: { from: string; subject: string; text: 
 
   // Fechas: primero por etiqueta, después rangos, después "llega el …" + noches
   let checkIn = dateAfter(text, /(?:fecha de )?(?:llegada|check-?in|entrada|arrival|arrives|llega)\b/, ref)
-  let checkOut = dateAfter(text, /(?:fecha de )?(?:salida|check-?out|departure|departs|se va)\b/, ref)
+  let checkOut = dateAfter(text, /(?:fecha de )?(?:salida|check-?out|departure|departs|se va)\b/, ref, checkIn)
   if (!checkIn || !checkOut) {
     const r = findRange(subject, ref) ?? findRange(text, ref)
     if (r) {
@@ -231,7 +239,8 @@ export function parseChannelEmail(input: { from: string; subject: string; text: 
     if (!checkIn) missing.push('fecha de llegada')
     if (!checkOut) missing.push('fecha de salida')
   }
-  return { channel, kind, code, checkIn, checkOut, guestName, guests, total, missing }
+  const listingIds = [...new Set([...all.matchAll(/(?:\/rooms\/|\/listings\/(?:editor\/)?|listing_id=|hotel_id=|[?&]hotel(?:_id)?=)(\d{6,20})/gi)].map((m) => m[1]))]
+  return { channel, kind, code, checkIn, checkOut, guestName, guests, total, listingIds, missing }
 }
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -239,11 +248,13 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
 /** A qué cabaña corresponde el correo: por ID del anuncio de Airbnb, por el nombre en el canal, o por el nombre de la cabaña. */
 export function matchCabin(text: string, cabins: CabinHint[]): string | null {
   const t = norm(text)
-  const byId = cabins.filter((c) => c.airbnbListingId && t.includes(c.airbnbListingId))
+  // Números de anuncio escritos en la cabaña (o sacados del enlace del calendario)
+  const ids = (c: CabinHint) => [c.airbnbListingId, ...c.hints.filter((h) => /^\d{6,20}$/.test(h.trim()))].filter(Boolean) as string[]
+  const byId = cabins.filter((c) => ids(c).some((id) => new RegExp(`(^|\\D)${id}(\\D|$)`).test(t)))
   if (byId.length === 1) return byId[0].id
   const score = cabins.map((c) => {
     let s = 0
-    for (const h of c.hints.map(norm).filter((h) => h.length >= 3)) if (t.includes(h)) s += 2 + h.length / 100
+    for (const h of c.hints.map(norm).filter((h) => h.length >= 3 && !/^\d+$/.test(h))) if (t.includes(h)) s += 2 + h.length / 100
     const n = norm(c.name)
     if (new RegExp(`(^|[^\\w])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`).test(t)) s += 1
     return { id: c.id, s }

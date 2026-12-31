@@ -138,7 +138,7 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
                         <label className={cls.label}>
                           3 · Nombre del anuncio en los correos de {ch.name}
                           <input name="listing_hint" defaultValue={feed.listing_hint ?? ''} placeholder={ch.id === 'airbnb' ? 'Ej: Cabaña con vista al mar en Cáhuil' : 'Ej: Cabaña 1 - Dos dormitorios'} className={cls.input} />
-                          <span className="text-xs font-normal text-muted">Para saber a qué cabaña corresponde cada correo de reserva. Copia el nombre tal como aparece en el correo{ch.id === 'airbnb' ? ' (el número del anuncio se detecta solo)' : ''}. Varios nombres: sepáralos con «;».</span>
+                          <span className="text-xs font-normal text-muted">Para saber a qué cabaña corresponde cada correo de reserva: el número del anuncio{ch.id === 'airbnb' ? ' (el de airbnb.cl/rooms/…)' : ''} o el nombre tal como aparece en el correo. Varios: sepáralos con «;». Si un correo no se reconoce y eliges la cabaña a mano, se guarda solo.</span>
                         </label>
                         <button type="submit" className="fx-link self-start text-xs text-muted underline underline-offset-2">Guardar nombre</button>
                       </form>

@@ -285,6 +285,13 @@ export async function processInboundEmail(msg: InboundMessage, forceCabinId?: st
   if (error || !created) return fail(id, msg, p, error?.message ?? 'no se pudo guardar')
 
   await db.from('inbound_emails').update({ status: 'procesado', parsed: p, booking_id: created.id, error: null }).eq('message_id', id)
+  // Si elegiste la cabaña a mano, recordar el número del anuncio para los próximos correos
+  if (forceCabinId && p.listingIds.length) {
+    const { data: feed } = await db.from('channel_feeds').select('listing_hint').eq('cabin_id', forceCabinId).eq('channel', channel).maybeSingle()
+    const known = String(feed?.listing_hint ?? '').split(/[\n;]/).map((s) => s.trim()).filter(Boolean)
+    const add = p.listingIds.filter((x) => !known.includes(x))
+    if (feed && add.length) await db.from('channel_feeds').update({ listing_hint: [...known, ...add].join('; ') }).eq('cabin_id', forceCabinId).eq('channel', channel)
+  }
   const other = channel === 'airbnb' ? 'Booking (Importar ahora)' : 'Airbnb (Actualizar)'
   await notifyAdmins({
     title: `Nueva reserva de ${CHANNEL_NAME[channel]}`,
