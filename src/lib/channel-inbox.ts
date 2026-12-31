@@ -4,7 +4,7 @@ import { addDays, diffDays, formatDate, todayInChile } from './dates'
 import { formatCLP } from './money'
 import { supabaseAdmin } from './supabase/admin'
 import { isRangeFree } from './data'
-import { logError } from './errors'
+import { autoResolve, logError } from './errors'
 import { notifyAdmins } from './push'
 import { matchCabin, parseChannelEmail, splitName, type CabinHint, type Channel, type ParsedEmail } from './channel-email'
 
@@ -44,6 +44,24 @@ export async function isEmailInboxToken(candidate: string): Promise<boolean> {
   const a = Buffer.from(t)
   const b = Buffer.from(candidate)
   return a.length === b.length && timingSafeEqual(a, b)
+}
+
+const SINCE_KEY = 'email_inbox_since'
+
+/**
+ * Desde cuándo se leen correos: el primer contacto del script. Los anteriores no se registran
+ * (esas reservas ya están en la web por el calendario y se duplicarían).
+ */
+export async function inboxSince(): Promise<string> {
+  const db = supabaseAdmin()
+  const { data } = await db.from('app_secrets').select('value').eq('key', SINCE_KEY).maybeSingle()
+  if (data?.value) return data.value
+  const now = new Date().toISOString()
+  await db.from('app_secrets').insert({ key: SINCE_KEY, value: now })
+  // Lo que llegó antes de activarlo queda como ignorado, y se limpian sus avisos en Errores
+  const { data: old } = await db.from('inbound_emails').update({ status: 'ignorado', error: 'Anterior a la activación: no se lee para no duplicar reservas' }).neq('status', 'procesado').select('message_id')
+  for (const r of old ?? []) await autoResolve('sincronizacion', `inbox-${r.message_id}`)
+  return now
 }
 
 /** Cabañas con los nombres con que aparecen en cada canal. */
@@ -144,8 +162,11 @@ export async function processInboundEmail(msg: InboundMessage, forceCabinId?: st
   if (prev && (prev.status === 'procesado' || prev.status === 'ignorado') && !forceCabinId) return { id, status: 'duplicado', message: 'Ya procesado' }
 
   let p = parseChannelEmail({ from: msg.from, subject: msg.subject, text: msg.text, date: msg.date })
-  const row = { message_id: id, received_at: msg.date ?? null, from_addr: msg.from.slice(0, 200), subject: msg.subject.slice(0, 300), body: msg.text.slice(0, 20000), channel: p.channel, kind: p.kind }
-  if (!prev) await db.from('inbound_emails').insert(row)
+  const row: Record<string, unknown> = { message_id: id, received_at: msg.date ?? null, from_addr: msg.from.slice(0, 200), subject: msg.subject.slice(0, 300), body: msg.text.slice(0, 20000), channel: p.channel, kind: p.kind }
+  const since = await inboxSince()
+  const old = !!msg.date && Date.parse(msg.date) < Date.parse(since)
+  if (!prev) await db.from('inbound_emails').insert(old ? { ...row, status: 'ignorado', error: 'Anterior a la activación: no se lee para no duplicar reservas' } : row)
+  if (old) return { id, status: 'ignorado', message: 'Anterior a la activación' }
 
   if (!p.channel || p.kind === 'otro') {
     await db.from('inbound_emails').update({ status: 'ignorado', parsed: p }).eq('message_id', id)
@@ -177,6 +198,10 @@ export async function processInboundEmail(msg: InboundMessage, forceCabinId?: st
     return { id, status: 'procesado', message: 'Reserva cancelada', bookingId: existing.id }
   }
 
+  if (p.missing.length && p.kind === 'modificada' && !existing) {
+    await db.from('inbound_emails').update({ status: 'ignorado', parsed: p, error: 'Cambio sin datos de una reserva registrada; el calendario la actualiza.' }).eq('message_id', id)
+    return { id, status: 'ignorado', message: 'Cambio sin datos' }
+  }
   if (p.missing.length) return fail(id, msg, p, `faltan datos (${p.missing.join(', ')})`)
 
   // ---- Modificada (o una confirmación de una reserva que ya teníamos)
@@ -203,7 +228,11 @@ export async function processInboundEmail(msg: InboundMessage, forceCabinId?: st
     }
     return { id, status: 'procesado', message: 'Reserva actualizada', bookingId: existing.id }
   }
-  if (p.kind === 'modificada') return fail(id, msg, p, `llegó un cambio de la reserva ${p.code}, pero esa reserva no estaba registrada`)
+  if (p.kind === 'modificada') {
+    // Cambio de una reserva que no leímos del correo (p. ej. anterior a la activación): la sincronización por calendario la actualiza
+    await db.from('inbound_emails').update({ status: 'ignorado', parsed: p, error: 'Cambio de una reserva que no estaba registrada desde un correo; el calendario la actualiza.' }).eq('message_id', id)
+    return { id, status: 'ignorado', message: 'No estaba registrada' }
+  }
 
   // ---- Nueva
   const cabinId = forceCabinId ?? matchCabin(`${msg.subject}\n${msg.text}`, await cabinHints(channel))
@@ -277,12 +306,13 @@ export type InboundRow = {
   booking_id: string | null
   parsed: ParsedEmail | null
   created_at: string
+  body?: string | null
 }
 
 export async function loadInboundEmails(limit = 20): Promise<{ rows: InboundRow[]; missing: boolean }> {
   const { data, error } = await supabaseAdmin()
     .from('inbound_emails')
-    .select('id, message_id, received_at, subject, channel, kind, status, error, booking_id, parsed, created_at')
+    .select('id, message_id, received_at, subject, channel, kind, status, error, booking_id, parsed, created_at, body')
     .neq('status', 'ignorado')
     .order('created_at', { ascending: false })
     .limit(limit)

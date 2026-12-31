@@ -160,7 +160,7 @@ export function detectChannel(from: string, text: string): Channel | null {
 export function detectKind(subject: string, text: string): EmailKind {
   const head = `${subject}\n${text.slice(0, 600)}`
   // Consultas, mensajes, solicitudes y reseñas no son reservas
-  if (/^\s*(re|rv|fw|fwd):|consulta|inquiry|solicitud de reserva|reservation request|request to book|mensaje de|message from|reseña|review|pago enviado|payout/i.test(subject)) return 'otro'
+  if (/^\s*(re|rv|fw|fwd):|consulta|inquiry|solicitud de reserva|reservation request|request to book|mensaje de|message from|reseña|review|pago enviado|payout|informaci[oó]n de contacto|contact (info|details)|datos de contacto|factura|invoice|comisi[oó]n|commission/i.test(subject)) return 'otro'
   if (/cancelad|cancelaci[oó]n|cancel(l)?ed|cancellation/i.test(head)) return 'cancelada'
   if (/modificad|modificaci[oó]n|cambio de fechas|cambi[oó] (las )?fechas|alteration|altered|modified|changed (the )?dates/i.test(head)) return 'modificada'
   if (/reserva confirmada|reservaci[oó]n confirmada|reservation confirmed|booking confirmed|nueva reserva|new reservation|new booking|instant book/i.test(head)) return 'confirmada'

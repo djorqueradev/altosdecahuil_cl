@@ -149,6 +149,12 @@ export function EmailInbox({ script, missing, lastAt, rows }: Props) {
                     </span>
                     <Badge tone={s.tone}>{s.label}</Badge>
                   </div>
+                  {r.body && (
+                    <details>
+                      <summary className="cursor-pointer text-xs text-muted hover:text-cream">Ver texto del correo</summary>
+                      <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-cream/10 p-3 text-[11px] leading-relaxed text-sub">{r.body.slice(0, 8000)}</pre>
+                    </details>
+                  )}
                   {r.status === 'fallido' && (
                     <>
                       <p className="text-[13px] text-[#F4B4AC]">{r.error}</p>
