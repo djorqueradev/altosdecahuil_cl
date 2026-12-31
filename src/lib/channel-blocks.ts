@@ -37,7 +37,7 @@ export async function pendingChannelBlocks(): Promise<PendingBlock[]> {
       .from('bookings')
       .select('*, cabins(name)')
       .eq('status', 'confirmed')
-      .in('source', ['direct', 'manual'])
+      .in('source', ['direct', 'manual', 'airbnb', 'booking'])
       .gt('check_out', todayInChile())
       .or('airbnb_blocked_at.is.null,booking_blocked_at.is.null')
       .order('check_in')

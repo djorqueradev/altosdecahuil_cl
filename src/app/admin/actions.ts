@@ -21,6 +21,8 @@ import { supabaseServer } from '@/lib/supabase/server'
 import { syncChannels } from '@/lib/sync'
 import { toAdminBooking } from './_lib/queries'
 import { BLOCK_CATEGORIES, CHANNEL_NAME, type ActionResult, type AdminBooking, type BlockCategory, type BlockGuest } from './_components/model'
+import { cabinHints, processInboundEmail, rotateEmailInboxToken } from '@/lib/channel-inbox'
+import { matchCabin, parseChannelEmail, type ParsedEmail } from '@/lib/channel-email'
 
 const fail = (error: string): ActionResult => ({ ok: false, error })
 const done = (message?: string, id?: string, ids?: string[]): ActionResult => {
@@ -993,4 +995,84 @@ export async function saveNoticeSettingsAction(input: { noticeDays: number; noti
   if (error) return fail(missingColumn(error) ? MISSING_SQL : error.message)
   revalidatePath('/admin', 'layout')
   return done('Avisos guardados.')
+}
+
+// ---------------------------------------------------------------- Cambiar de cabaña (reservas cruzadas)
+export async function moveBookingCabinAction(id: string, cabinId: string): Promise<ActionResult> {
+  await requireAdmin()
+  const db = supabaseAdmin()
+  const { data: b } = await db.from('bookings').select('id, cabin_id, check_in, check_out, status').eq('id', id).maybeSingle()
+  if (!b) return fail('Reserva no encontrada')
+  if (b.cabin_id === cabinId) return done('Ya está en esa cabaña.')
+  const { data: cab } = await db.from('cabins').select('name').eq('id', cabinId).maybeSingle()
+  const busy = await getBusyRanges(cabinId, b.check_in, b.check_out).catch(() => [])
+  if (busy.length) return fail(`${cab?.name ?? 'Esa cabaña'} no está libre esas noches.`)
+  // Al cambiar de cabaña, los canales vuelven a recibir el bloqueo en la nueva
+  const { error } = await db.from('bookings').update({ cabin_id: cabinId, airbnb_blocked_at: null, booking_blocked_at: null, channel_alerted_at: null, channel_alert_count: 0 }).eq('id', id)
+  if (error) return fail(/overlap|exclusion/i.test(error.message) ? `${cab?.name ?? 'Esa cabaña'} no está libre esas noches.` : error.message)
+  revalidatePath('/admin', 'layout')
+  return done(`Reserva movida a ${cab?.name ?? 'la otra cabaña'}. Airbnb y Booking reciben el bloqueo de la nueva cabaña en su próxima lectura.`)
+}
+
+/** Mueve una reserva por fuera (bloqueo con datos) a otra cabaña. */
+export async function moveBlockCabinAction(id: string, cabinId: string): Promise<ActionResult> {
+  await requireAdmin()
+  const db = supabaseAdmin()
+  const { data: k } = await db.from('blocks').select('id, cabin_id, start_date, end_date').eq('id', id).maybeSingle()
+  if (!k) return fail('Bloqueo no encontrado')
+  const { data: cab } = await db.from('cabins').select('name').eq('id', cabinId).maybeSingle()
+  const busy = await getBusyRanges(cabinId, k.start_date, k.end_date).catch(() => [])
+  if (busy.length) return fail(`${cab?.name ?? 'Esa cabaña'} no está libre esas noches.`)
+  const { error } = await db.from('blocks').update({ cabin_id: cabinId }).eq('id', id)
+  if (error) return fail(error.message)
+  revalidatePath('/admin', 'layout')
+  return done(`Movida a ${cab?.name ?? 'la otra cabaña'}.`)
+}
+
+// ---------------------------------------------------------------- Correos de Airbnb/Booking → reservas
+export async function saveListingHintAction(fd: FormData) {
+  await requireAdmin()
+  const cabin_id = str(fd, 'cabin_id')
+  const channel = str(fd, 'channel')
+  const hint = str(fd, 'listing_hint').slice(0, 300)
+  const { error } = await supabaseAdmin().from('channel_feeds').update({ listing_hint: hint || null }).eq('cabin_id', cabin_id).eq('channel', channel)
+  if (error) back('/admin/canales', { error: /listing_hint|schema cache|column/i.test(error.message) ? 'Falta aplicar el SQL de correos en Supabase (20261231140000_channel_emails.sql).' : error.message })
+  revalidatePath('/admin/canales')
+  back('/admin/canales', { ok: 'Nombre del anuncio guardado.' })
+}
+
+export async function rotateInboxTokenAction(): Promise<ActionResult> {
+  await requireAdmin()
+  const t = await rotateEmailInboxToken()
+  if (!t) return fail('No se pudo cambiar la clave (¿falta la tabla app_secrets?).')
+  revalidatePath('/admin/canales')
+  return done('Clave cambiada: copia el script de nuevo en Google, el anterior dejó de funcionar.')
+}
+
+export type EmailTest = { ok: boolean; message?: string; parsed?: ParsedEmail; cabin?: string | null }
+
+/** Prueba el lector con un correo pegado (no guarda nada). */
+export async function testEmailAction(input: { from: string; subject: string; text: string }): Promise<EmailTest> {
+  await requireAdmin()
+  const parsed = parseChannelEmail({ ...input, date: new Date() })
+  const hints = await cabinHints(parsed.channel)
+  const id = matchCabin(`${input.subject}\n${input.text}`, hints)
+  return { ok: true, parsed, cabin: id ? hints.find((h) => h.id === id)?.name ?? null : null }
+}
+
+/** Vuelve a procesar un correo que falló (opcionalmente eligiendo la cabaña). */
+export async function retryInboundAction(messageId: string, cabinId?: string): Promise<ActionResult> {
+  await requireAdmin()
+  const { data: row } = await supabaseAdmin().from('inbound_emails').select('message_id, from_addr, subject, body, received_at').eq('message_id', messageId).maybeSingle()
+  if (!row) return fail('Correo no encontrado')
+  const r = await processInboundEmail({ id: row.message_id, from: row.from_addr ?? '', subject: row.subject ?? '', text: row.body ?? '', date: row.received_at ?? undefined }, cabinId || undefined)
+  revalidatePath('/admin', 'layout')
+  return r.status === 'procesado' ? done(`Listo: ${r.message.toLowerCase()}.`) : fail(r.message)
+}
+
+export async function dismissInboundAction(messageId: string): Promise<ActionResult> {
+  await requireAdmin()
+  await supabaseAdmin().from('inbound_emails').update({ status: 'ignorado', error: 'Descartado en el panel' }).eq('message_id', messageId)
+  revalidatePath('/admin', 'layout')
+  return done('Correo descartado.')
 }

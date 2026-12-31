@@ -6,7 +6,8 @@ import { PageHeader } from '../../_components/ui'
 import { lastChannelSync, loadCleanings, loadOccupancy } from '../../_lib/queries'
 import { SyncButton } from '../../_components/sync-button'
 import { PhoneCalendarButton } from '../../_components/phone-calendar'
-import { loadTvRecharges } from '@/lib/notices'
+import { loadClashes, loadTvRecharges } from '@/lib/notices'
+import { ClashBanner } from '../../_components/clash-banner'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Calendario' }
@@ -23,10 +24,12 @@ export default async function CalendarPage(props: PageProps<'/admin/calendario'>
   const from = addDays(month, -7)
   const to = addDays(addMonths(month, 1), 7)
   const [{ items, bookings }, rates, lastSync, cleanings, tv] = await Promise.all([loadOccupancy(from, to), getRates({ from }), lastChannelSync(), loadCleanings(), loadTvRecharges()])
+  const clashData = await loadClashes().catch(() => null)
 
   return (
     <>
       <PageHeader title="Calendario" subtitle="Reservas web, manuales, de Booking y Airbnb, y bloqueos en un solo lugar." actions={<PhoneCalendarButton />} />
+      <ClashBanner clashes={clashData?.clashes ?? []} names={{}} />
       <MonthCalendar month={month} today={today} view={view} items={items} bookings={bookings} rates={rates} cleanings={cleanings} openId={openId} tv={tv.rows} />
       <SyncButton variant="floating" lastSync={lastSync} />
     </>

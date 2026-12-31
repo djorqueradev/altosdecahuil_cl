@@ -1,5 +1,9 @@
 // Tipos y helpers compartidos del panel (cliente y servidor).
-import type { Booking } from '@/lib/types'
+import type { Booking, BookingSource } from '@/lib/types'
+
+/** De dónde vino una reserva guardada en la web. */
+export const SOURCE_LABEL: Record<BookingSource, string> = { direct: 'Web', manual: 'Manual', airbnb: 'Airbnb (correo)', booking: 'Booking.com (correo)' }
+export const isChannelBooking = (b: { source: BookingSource }) => b.source === 'airbnb' || b.source === 'booking'
 
 export type CabinLite = { id: string; slug: string; name: string; capacity: number; price_per_night: number; cleaning_fee: number; min_nights: number }
 

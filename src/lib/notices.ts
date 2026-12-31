@@ -11,6 +11,7 @@ import { getSettings } from './settings'
 import { supabaseAdmin } from './supabase/admin'
 import { tvStatus, type TvRecharge } from './tv'
 import { notifyAdmins } from './push'
+import { findClashes, type Clash } from '@/app/admin/_components/clashes'
 import { logError } from './errors'
 
 /**
@@ -21,7 +22,7 @@ import { logError } from './errors'
  */
 export type Notice = {
   key: string
-  type: 'arrival' | 'block' | 'tv' | 'closed'
+  type: 'arrival' | 'block' | 'tv' | 'closed' | 'clash' | 'email'
   tone: 'urgent' | 'warn' | 'info'
   /** Fecha del evento (para ordenar y agrupar). */
   date: string
@@ -71,6 +72,17 @@ function guestName(it: CalItem, names: Map<string, string>) {
   const ch = it.kind === 'airbnb' ? CHANNEL_NAME.airbnb : it.kind === 'booking' ? CHANNEL_NAME.booking : KIND_LABEL[it.kind]
   return it.label && it.label !== ch ? it.label : `una reserva de ${ch}`
 }
+
+/** Reservas que se cruzan desde hoy hasta un año más. */
+export const loadClashes = cache(async (): Promise<{ clashes: Clash[]; items: CalItem[]; cabins: { id: string; name: string }[] }> => {
+  const today = todayInChile()
+  const [{ items }, { data: cabins }] = await Promise.all([
+    loadOccupancy(today, addDays(today, 400)),
+    supabaseAdmin().from('cabins').select('id, name').eq('active', true).order('sort_order'),
+  ])
+  const list = (cabins ?? []) as { id: string; name: string }[]
+  return { clashes: findClashes(items, list.map((c) => c.id), today), items, cabins: list }
+})
 
 /** Avisos de hoy (una sola consulta por render, aunque los pidan el layout y la página). */
 export const getNotices = cache(() => buildNotices())
@@ -218,6 +230,73 @@ export async function buildNotices(): Promise<Notice[]> {
     }
   }
 
+  // Reservas cruzadas (desde hoy hasta un año más)
+  const { clashes, cabins: allCabins } = await loadClashes()
+  const nameOfCabin = new Map(allCabins.map((c) => [c.id, c.name]))
+  const who = (it: CalItem) => `${guestName(it, names)} (${KIND_LABEL[it.kind]})`
+  for (const c of clashes) {
+    const free = c.freeCabinId ? nameOfCabin.get(c.freeCabinId) : null
+    const target = c.move?.item ?? c.b
+    notices.push({
+      key: `clash:${c.key}`,
+      type: 'clash',
+      tone: 'urgent',
+      date: c.start < today ? today : c.start,
+      title: `⚠ Reservas cruzadas en ${nameOfCabin.get(c.cabinId) ?? 'una cabaña'}`,
+      body: `${who(c.a)} y ${who(c.b)} se cruzan del ${formatDate(c.start)} al ${formatDate(c.end)}. ${
+        c.move ? `${nameOfCabin.get(c.move.toCabinId)} está libre: puedes mover a ${guestName(c.move.item, names)} desde el panel.` : free ? `${free} está libre esas noches: ofrécele el cambio a uno de los huéspedes.` : 'No hay otra cabaña libre: habla con uno de los huéspedes.'
+      }`,
+      href: href(target),
+      pushKey: `clash:${c.key}`,
+    })
+  }
+
+  // Correos de Airbnb/Booking que no se pudieron registrar (últimos 7 días)
+  const db = supabaseAdmin()
+  const { data: failed } = await db.from('inbound_emails').select('id, subject, channel, error, created_at').eq('status', 'fallido').gte('created_at', new Date(Date.now() - 7 * 86_400_000).toISOString()).order('created_at', { ascending: false }).limit(5)
+  for (const f of failed ?? []) {
+    notices.push({
+      key: `email:${f.id}`,
+      type: 'email',
+      tone: 'urgent',
+      date: today,
+      title: `No pude registrar un correo de ${f.channel === 'booking' ? 'Booking.com' : 'Airbnb'}`,
+      body: `${f.error ?? 'Revísalo'} · «${String(f.subject ?? '').slice(0, 70)}». Mientras, se usa la sincronización por calendario.`,
+      href: '/admin/canales#correos',
+      pushKey: null,
+    })
+  }
+
+  // Reservas leídas del correo que ya no aparecen en el calendario de su canal: ¿se canceló?
+  const { data: feedRows } = await db.from('channel_feeds').select('cabin_id, channel, last_synced_at, last_status')
+  const { data: emailed } = await db
+    .from('bookings')
+    .select('id, cabin_id, channel_cabin_id, source, check_in, check_out, guest_first_name, guest_last_name, channel_code, channel_seen_at, created_at')
+    .in('source', ['airbnb', 'booking'])
+    .eq('status', 'confirmed')
+    .gt('check_out', today)
+    .limit(50)
+  for (const b of emailed ?? []) {
+    const feed = (feedRows ?? []).find((f) => f.cabin_id === (b.channel_cabin_id ?? b.cabin_id) && f.channel === b.source)
+    if (!feed?.last_synced_at || feed.last_status !== 'ok') continue
+    const synced = Date.parse(feed.last_synced_at)
+    const seenAt = b.channel_seen_at ? Date.parse(b.channel_seen_at) : 0
+    const created = Date.parse(b.created_at)
+    if (synced - created < 6 * 3600_000) continue // todavía puede no haber llegado al calendario
+    if (seenAt && synced - seenAt < 3 * 3600_000) continue
+    const ch = b.source === 'airbnb' ? 'Airbnb' : 'Booking.com'
+    notices.push({
+      key: `gone:${b.id}`,
+      type: 'email',
+      tone: 'warn',
+      date: b.check_in,
+      title: `¿Se canceló en ${ch}? ${b.guest_first_name} ${b.guest_last_name !== '-' ? b.guest_last_name : ''}`.trim(),
+      body: `La reserva ${b.channel_code ?? ''} (${formatDate(b.check_in)} → ${formatDate(b.check_out)}) ya no aparece en el calendario de ${ch}. Revísala allá y, si se canceló, cancélala en el panel para liberar las fechas.`,
+      href: `/admin/calendario?mes=${b.check_in.slice(0, 7)}&reserva=${b.id}`,
+      pushKey: `gone:${b.id}`,
+    })
+  }
+
   const rank = { urgent: 0, warn: 1, info: 2 }
   return notices.sort((a, b) => a.date.localeCompare(b.date) || rank[a.tone] - rank[b.tone] || (a.type === 'tv' ? -1 : 1))
 }
@@ -229,8 +308,9 @@ export async function buildNotices(): Promise<Notice[]> {
 export async function sendDueNotices() {
   const settings = await getSettings()
   const hour = Math.floor(chileNowMinutes() / 60)
-  if (hour < (settings.notice_hour ?? 9) || hour >= 23) return 'fuera de horario'
-  const notices = (await buildNotices()).filter((n) => n.pushKey)
+  const inHours = hour >= (settings.notice_hour ?? 9) && hour < 23
+  // Las reservas cruzadas se avisan a cualquier hora; lo demás, desde la hora configurada
+  const notices = (await buildNotices()).filter((n) => n.pushKey && (inHours || n.type === 'clash'))
   if (!notices.length) return 0
   const db = supabaseAdmin()
   const { data, error } = await db

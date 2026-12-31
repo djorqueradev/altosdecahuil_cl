@@ -13,13 +13,21 @@ import { MAX_PETS_PER_CABIN, partyFromParams } from '@/lib/guests'
 import { getSettings, orConsult } from '@/lib/settings'
 import { checkInText } from '@/lib/settings-format'
 import { paypalClientId } from '@/lib/payments'
+import { cabinJsonLd, jsonLdHtml } from '@/lib/seo'
 
 export const dynamic = 'force-dynamic'
 
 export async function generateMetadata(props: PageProps<'/cabanas/[slug]'>): Promise<Metadata> {
   const { slug } = await props.params
   const cabin = await getCabin(slug)
-  return cabin ? { title: cabin.name, description: cabin.short_description } : {}
+  return cabin
+    ? {
+        title: cabin.name,
+        description: cabin.short_description,
+        alternates: { canonical: `/cabanas/${cabin.slug}` },
+        openGraph: { title: `${cabin.name} · Altos de Cahuil`, description: cabin.short_description, images: [cabin.cover_image], locale: 'es_CL', type: 'website' },
+      }
+    : {}
 }
 
 export default async function CabinPage(props: PageProps<'/cabanas/[slug]'>) {
@@ -44,6 +52,7 @@ export default async function CabinPage(props: PageProps<'/cabanas/[slug]'>) {
   return (
     <>
       <SiteHeader />
+      <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdHtml(cabinJsonLd(cabin))} />
       <main className="mx-auto max-w-[1440px] px-5 pb-32 pt-9 md:px-[5%]">
         <p className="mb-4 text-[13px] text-muted">
           <Link href="/#cabanas" className="fx-link">Cabañas</Link> / {cabin.name}

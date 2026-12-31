@@ -15,7 +15,8 @@ import { chileNowMinutes, cleaningMarks, pendingByCabin } from '../_components/c
 import { MarkCleanButton } from '../_components/mark-clean-button'
 import { loadCleanings, loadOccupancy, nightsBreakdown, toAdminBooking } from '../_lib/queries'
 import type { Booking } from '@/lib/types'
-import { getNotices, loadTvRecharges } from '@/lib/notices'
+import { getNotices, loadClashes, loadTvRecharges } from '@/lib/notices'
+import { ClashBanner } from '../_components/clash-banner'
 import { TvCard } from '../_components/tv-card'
 
 export const dynamic = 'force-dynamic'
@@ -47,7 +48,7 @@ export default async function TodayPage() {
     db.from('cabins').select('id, name').eq('active', true).order('sort_order'),
     db.from('channel_feeds').select('channel, last_synced_at, last_status'),
     db.from('bookings').select('id', { count: 'exact', head: true }).not('admin_alert', 'is', null),
-    db.from('bookings').select('total, amount_paid, nights, source').eq('status', 'confirmed').gte('check_in', month).lt('check_in', monthEnd),
+    db.from('bookings').select('total, amount_paid, nights, source').eq('status', 'confirmed').in('source', ['direct', 'manual']).gte('check_in', month).lt('check_in', monthEnd),
     db.from('bookings').select('*, cabins(name)').eq('status', 'confirmed').gte('check_out', today).order('check_in').limit(200),
   ])
   const cabins = cabinsRes.data ?? []
@@ -88,7 +89,7 @@ export default async function TodayPage() {
   const feeds = feedsRes.data ?? []
   const toBlock = await pendingChannelBlocks().catch(() => [])
   // Limpieza pendiente: se mira hacia atrás 60 días (una cabaña puede quedar sin uso un tiempo).
-  const [recent, cleanings, settings, tv, notices] = await Promise.all([loadOccupancy(addDays(today, -60), addDays(today, 2)), loadCleanings(), getSettings(), loadTvRecharges(), getNotices().catch(() => [])])
+  const [recent, cleanings, settings, tv, notices, clashData] = await Promise.all([loadOccupancy(addDays(today, -60), addDays(today, 2)), loadCleanings(), getSettings(), loadTvRecharges(), getNotices().catch(() => []), loadClashes().catch(() => null)])
   const tvWarnings = Object.fromEntries(notices.filter((n) => n.type === 'tv' && n.tone !== 'info').map((n) => [n.key.split(':')[1], n.body]))
   const dirty = pendingByCabin(cleaningMarks(recent.items, cleanings, today, chileNowMinutes(), settings.check_in_from || '14:00'))
   const lastSync = feeds.map((f) => f.last_synced_at).filter(Boolean).sort().pop()
@@ -126,6 +127,7 @@ export default async function TodayPage() {
         actions={<QuickActions />}
       />
       <PushToggle compact />
+      <ClashBanner clashes={clashData?.clashes ?? []} names={{}} />
 
       {toBlock.length > 0 && (
         <div className="mb-6 rounded-2xl border border-amber/35 bg-amber/[0.06] p-4 md:p-5">

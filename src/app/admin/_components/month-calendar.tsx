@@ -227,7 +227,7 @@ export function MonthCalendar({ month, today, view, items, bookings, rates, clea
   let income = 0
   let toCollect = 0
   for (const b of bookings) {
-    if (b.status !== 'confirmed' || !laneIds.has(b.cabin_id) || !(b.check_in < monthEnd && b.check_out > month)) continue
+    if (b.status !== 'confirmed' || b.source === 'airbnb' || b.source === 'booking' || !laneIds.has(b.cabin_id) || !(b.check_in < monthEnd && b.check_out > month)) continue
     const n = Math.max(1, diffDays(b.check_in, b.check_out))
     const s = b.check_in > month ? b.check_in : month
     const e = b.check_out < monthEnd ? b.check_out : monthEnd

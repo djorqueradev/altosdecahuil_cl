@@ -22,7 +22,7 @@ export async function GET(req: Request, ctx: RouteContext<'/api/ical/[slug]'>) {
   const [bookings, blocks, external] = await Promise.all([
     db
       .from('bookings')
-      .select('id, check_in, check_out, status, expires_at')
+      .select('*')
       .eq('cabin_id', cabin.id)
       .in('status', ['confirmed', 'pending'])
       .gte('check_out', from),
@@ -38,6 +38,8 @@ export async function GET(req: Request, ctx: RouteContext<'/api/ical/[slug]'>) {
   const events: ICalEvent[] = [
     ...(bookings.data ?? [])
       .filter((b) => b.status === 'confirmed' || (b.expires_at && b.expires_at > nowIso))
+      // No devolverle a un canal sus propias reservas (las que leímos de su correo), salvo que las hayamos movido de cabaña
+      .filter((b) => !((b.source === 'airbnb' || b.source === 'booking') && (forHospitable || (b.source === exclude && (!b.channel_cabin_id || b.channel_cabin_id === cabin.id)))))
       .map((b) => ({ uid: `booking-${b.id}@altosdecahuil`, start: b.check_in, end: b.check_out, summary: forHospitable ? 'Reserva Altos de Cahuil - Web' : 'Reservado' })),
     ...(blocks.data ?? []).map((k) => ({ uid: `block-${k.id}@altosdecahuil`, start: k.start_date, end: k.end_date, summary: blockSummary(k.reason) })),
     ...(external.data ?? [])

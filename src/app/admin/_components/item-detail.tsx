@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { DatePicker } from '@/components/date-picker'
 import { addDays, diffDays, formatDate, todayInChile } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { clearChannelGuestAction, deleteBlockAction, openDatesAction, saveChannelGuestAction, updateBlockAction } from '../actions'
+import { clearChannelGuestAction, deleteBlockAction, moveBlockCabinAction, openDatesAction, saveChannelGuestAction, updateBlockAction } from '../actions'
 import { BlockFields, blockInput, cleanGuest, EMPTY_GUEST, GuestFields } from './block-form'
 import { useAdmin } from './admin-provider'
 import { balanceHow, stayMessages, waLink } from './guest-messages'
@@ -182,7 +182,7 @@ function GuestCard({ g, item, cabinName }: { g: BlockGuest; item: CalItem; cabin
 
 /** Detalle de un bloqueo, de un cierre o de una reserva importada de Booking/Airbnb. */
 export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinName: string; onClose: () => void }) {
-  const { run, openBlock } = useAdmin()
+  const { run, openBlock, cabins } = useAdmin()
   const [busy, setBusy] = useState(false)
   const [showOpen, setShowOpen] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -211,6 +211,20 @@ export function ItemDetail({ item, cabinName, onClose }: { item: CalItem; cabinN
 
         {isOffline && !editing && (item.guest?.name || item.guest?.phone ? <GuestCard g={item.guest} item={item} cabinName={cabinName} /> : (
           <p className="rounded-2xl border border-[#7B5EA7]/40 bg-[#7B5EA7]/[0.07] p-4 text-sm text-sub">Esta reserva aún no tiene los datos del cliente. Tócala en «Editar datos de la reserva» para agregar nombre, teléfono y monto.</p>
+        ))}
+        {isOffline && !editing && item.blockId && cabins.filter((c) => c.id !== item.cabinId).map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={async () => {
+              if (!window.confirm(`¿Mover esta reserva a ${c.name}? Solo se puede si está libre esas noches.`)) return
+              const r = await run(() => moveBlockCabinAction(item.blockId!, c.id))
+              if (r.ok) onClose()
+            }}
+            className={`${cls.ghostSm} self-start`}
+          >
+            Mover a {c.name}
+          </button>
         ))}
         {isBlock && (editing ? (
           <EditBlockForm item={item} onDone={() => { setEditing(false); onClose() }} />

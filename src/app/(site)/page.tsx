@@ -10,6 +10,8 @@ import { SiteHeader } from '@/components/site-header'
 import { getCabins } from '@/lib/data'
 import { todayInChile } from '@/lib/dates'
 import { site } from '@/lib/site'
+import { getSettings } from '@/lib/settings'
+import { jsonLdHtml, lodgingJsonLd } from '@/lib/seo'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,11 +19,13 @@ const eyebrow = 'mb-5 text-[13px] font-semibold uppercase tracking-[5px] text-am
 const h2 = 'font-display text-[44px] font-medium leading-[1.02] md:text-[64px]'
 
 export default async function HomePage() {
-  const cabins = await getCabins()
+  const [cabins, settings] = await Promise.all([getCabins(), getSettings()])
   const maxGuests = Math.max(2, ...cabins.map((c) => c.capacity))
+  const pets = /^\s*(s[ií]|se aceptan|yes)/i.test(settings.pets_policy) ? true : /^\s*no\b/i.test(settings.pets_policy) ? false : null
 
   return (
     <main>
+      <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdHtml(lodgingJsonLd(cabins, { checkIn: settings.check_in_from, checkOut: settings.check_out_until, petsAllowed: pets }))} />
       {/* HERO */}
       <section className="relative flex min-h-[760px] flex-col overflow-hidden md:min-h-[900px]">
         <div className="fx-hero-img absolute inset-0">

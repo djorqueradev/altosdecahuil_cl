@@ -56,7 +56,7 @@ export function calendarFeedUrls(token: string, cabinSlug?: string, base = env.s
   return { https, webcal, google: `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}` }
 }
 
-const SOURCE: Record<string, string> = { direct: 'Web (Mercado Pago)', manual: 'Manual' }
+const SOURCE: Record<string, string> = { direct: 'Web (Mercado Pago)', manual: 'Manual', airbnb: 'Airbnb (leída del correo)', booking: 'Booking.com (leída del correo)' }
 const nightsText = (a: string, b: string) => {
   const n = diffDays(a, b)
   return `${n} ${n === 1 ? 'noche' : 'noches'}`

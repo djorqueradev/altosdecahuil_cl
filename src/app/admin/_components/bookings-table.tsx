@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { formatDate } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
 import { useAdmin } from './admin-provider'
-import { STATUS, paymentState, type AdminBooking } from './model'
+import { SOURCE_LABEL, STATUS, paymentState, type AdminBooking } from './model'
 import { Badge, cls } from './ui'
 
 function norm(s: string) {
@@ -67,7 +67,7 @@ export function BookingsTable({ bookings }: { bookings: AdminBooking[] }) {
                   <td className="px-4 py-3">
                     <button type="button" onClick={(e) => { e.stopPropagation(); openBooking(b) }} className="text-left">
                       <span className="block font-semibold">{b.guest_first_name} {b.guest_last_name !== '-' ? b.guest_last_name : ''}</span>
-                      <span className="block text-xs text-muted">{b.code} · {b.source === 'manual' ? 'Manual' : 'Web'}{b.admin_alert ? ' · ⚠ alerta' : ''}</span>
+                      <span className="block text-xs text-muted">{b.channel_code ?? b.code} · {SOURCE_LABEL[b.source] ?? 'Web'}{b.admin_alert ? ' · ⚠ alerta' : ''}</span>
                     </button>
                   </td>
                   <td className="px-4 py-3">{b.cabin_name}</td>

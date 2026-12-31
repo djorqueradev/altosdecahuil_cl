@@ -8,7 +8,7 @@ import { DatePicker } from '@/components/date-picker'
 import { IconCalendar, IconChat, IconMail } from '@/components/icons'
 import { addDays, formatDate } from '@/lib/dates'
 import { formatCLP } from '@/lib/money'
-import { cancelBookingAction, changeBookingDatesAction, deleteBookingAction, clearAlertAction, confirmHeldAction, extendHoldAction, getBookingAction, getPaymentsAction, getPaySettingsAction, resendConfirmationAction, sendPaymentLinkAction, setDepositAction, setPayViaAction, setPaymentAction, updateBookingAction } from '../actions'
+import { cancelBookingAction, changeBookingDatesAction, moveBookingCabinAction, deleteBookingAction, clearAlertAction, confirmHeldAction, extendHoldAction, getBookingAction, getPaymentsAction, getPaySettingsAction, resendConfirmationAction, sendPaymentLinkAction, setDepositAction, setPayViaAction, setPaymentAction, updateBookingAction } from '../actions'
 import type { Payment } from '@/lib/payments'
 import { payViaOf } from '@/lib/pay-via'
 import { missingReceiptOf, RECEIPT_ALERT } from '@/lib/receipts'
@@ -29,7 +29,7 @@ const clean = (v: string | null | undefined) => (v && v !== '-' ? v : '')
 const validEmailOf = (b: AdminBooking) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean(b.guest_email))
 
 export function BookingDetail({ booking: initial, onClose }: { booking: AdminBooking; onClose: () => void }) {
-  const { run, times } = useAdmin()
+  const { run, times, cabins } = useAdmin()
   // El panel se abre con los datos del calendario: los refrescamos al abrir y después de cada cambio.
   const [b, setB] = useState(initial)
   const [pays, setPays] = useState({ transferReady: true, paypalReady: false })
@@ -135,7 +135,7 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
           <span className="font-semibold text-amber">{b.code}</span>
           <Badge tone={st.tone}>{st.label}</Badge>
           {active && <Badge tone={pay.tone}>{pay.label}</Badge>}
-          <span>{b.source === 'manual' ? 'Reserva manual' : 'Reserva web'}</span>
+          <span>{b.source === 'manual' ? 'Reserva manual' : b.source === 'airbnb' ? `Airbnb${b.channel_code ? ` · ${b.channel_code}` : ''}` : b.source === 'booking' ? `Booking.com${b.channel_code ? ` · ${b.channel_code}` : ''}` : 'Reserva web'}</span>
         </span>
       }
     >
@@ -195,7 +195,7 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
             <div className="rounded-xl bg-ink p-3"><p className="text-[11px] text-muted">Pagado</p><p className="mt-1 font-bold tabular-nums text-[#A7E3BC]">{formatCLP(b.amount_paid)}</p></div>
             <div className="rounded-xl bg-ink p-3"><p className="text-[11px] text-muted">Saldo</p><p className={`mt-1 font-bold tabular-nums ${balance ? 'text-amber-light' : ''}`}>{formatCLP(balance)}</p></div>
           </div>
-          {b.status === 'confirmed' && (b.source === 'direct' || b.source === 'manual') && b.check_out > todayStr && ('airbnb_blocked_at' in b || 'booking_blocked_at' in b) && (
+          {b.status === 'confirmed' && b.check_out > todayStr && ('airbnb_blocked_at' in b || 'booking_blocked_at' in b) && (
             <p className="text-xs text-muted">
               Bloqueo en otros canales: Airbnb {b.airbnb_blocked_at ? `✓ ${shortTime(b.airbnb_blocked_at)}` : '⏳ pendiente'} · Booking {b.booking_blocked_at ? `✓ ${shortTime(b.booking_blocked_at)}` : '⏳ pendiente'}
             </p>
@@ -223,7 +223,10 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
             </div>
           )}
 
-          {active && balance > 0 && !review && (
+          {(b.source === 'airbnb' || b.source === 'booking') && (
+            <p className="text-xs text-muted">Leída del correo de {b.source === 'airbnb' ? 'Airbnb' : 'Booking.com'}: el pago lo cobra la plataforma{b.total ? ' y el monto es lo que informó el correo' : ''}.{b.channel_seen_at ? ` Vista en su calendario: ${shortTime(b.channel_seen_at)}.` : ''}</p>
+          )}
+          {active && balance > 0 && !review && b.source !== 'airbnb' && b.source !== 'booking' && (
             <div className="flex flex-col gap-2">
               <p className="text-[13px] font-medium text-sub">{b.amount_paid > 0 ? '¿Cómo va a pagar el saldo?' : '¿Cómo va a pagar?'}</p>
               <Segmented
@@ -376,7 +379,7 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
                           guest_phone: form.guest_phone || '-',
                           guest_email: form.guest_email || '-',
                           guests: form.guests,
-                          ...(b.source === 'manual' ? { total: toInt(form.total) } : {}),
+                          ...(b.source !== 'direct' ? { total: toInt(form.total) } : {}),
                         }),
                       )
                       if (r.ok) setEditing(false)
@@ -387,9 +390,28 @@ export function BookingDetail({ booking: initial, onClose }: { booking: AdminBoo
                   </button>
                   <button type="button" onClick={() => setEditing(false)} className={cls.ghostSm}>Cancelar</button>
                 </div>
-                <p className="text-xs text-muted">Para cambiar de cabaña: cancela esta reserva y crea una nueva.</p>
+                
               </div>
             )}
+          </section>
+        )}
+
+        {active && cabins.length > 1 && (
+          <section className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] text-muted">Cambiar de cabaña:</span>
+            {cabins.filter((c) => c.id !== b.cabin_id).map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(`¿Mover esta reserva a ${c.name}? Solo se puede si está libre esas noches.${b.source === 'airbnb' || b.source === 'booking' ? ` En ${b.source === 'airbnb' ? 'Airbnb' : 'Booking'} la reserva sigue en el anuncio original: avísale al huésped.` : ''}`)) act(() => moveBookingCabinAction(b.id, c.id), true)
+                }}
+                className={cls.ghostSm}
+              >
+                Mover a {c.name}
+              </button>
+            ))}
           </section>
         )}
 

@@ -197,11 +197,21 @@ async function markChannelBlocks(feed: Feed, events: { start: string; end: strin
     .select('id, check_in, check_out')
     .eq('cabin_id', feed.cabin_id)
     .eq('status', 'confirmed')
-    .in('source', ['direct', 'manual'])
+    .in('source', ['direct', 'manual', 'airbnb', 'booking'])
     .gt('check_out', today)
     .is(col, null)
-  if (error || !data?.length) return
   const covered = (d: string) => events.some((e) => e.start <= d && e.end > d)
+  // Reservas que vinieron del correo de este mismo canal: anotar que siguen apareciendo en su calendario
+  const { data: mine } = await db
+    .from('bookings')
+    .select('id, check_in, check_out')
+    .eq('source', feed.channel)
+    .eq('channel_cabin_id', feed.cabin_id)
+    .eq('status', 'confirmed')
+    .gt('check_out', today)
+  const seen = (mine ?? []).filter((b) => events.some((e) => e.start <= (b.check_in > today ? b.check_in : today) && e.end >= b.check_out)).map((b) => b.id)
+  if (seen.length) await db.from('bookings').update({ channel_seen_at: new Date().toISOString() }).in('id', seen)
+  if (error || !data?.length) return
   const done: string[] = []
   for (const b of data) {
     let ok = true

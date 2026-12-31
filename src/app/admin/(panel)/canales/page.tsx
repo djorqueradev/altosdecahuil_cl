@@ -4,7 +4,11 @@ import { getAllCabinsAdmin } from '@/lib/data'
 import { addDays, diffDays, formatDate, todayInChile } from '@/lib/dates'
 import { env } from '@/lib/env'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { reopenCloseAction, saveFeedAction } from '../../actions'
+import { reopenCloseAction, saveFeedAction, saveListingHintAction } from '../../actions'
+import { emailInboxToken, lastInboundAt, loadInboundEmails } from '@/lib/channel-inbox'
+import { inboxAppsScript } from '@/lib/inbox-script'
+import { EmailInbox } from '../../_components/email-inbox'
+import { headers } from 'next/headers'
 import { isChannelReservation } from '../../_lib/queries'
 import { SyncButton } from '../../_components/sync-button'
 import { CopyField } from '../../_components/copy-field'
@@ -44,6 +48,10 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
     db.from('open_dates').select('id, cabin_id, start_date, end_date, created_at').gte('end_date', today).order('start_date'),
   ])
   const site = env.siteUrl()
+  const [token, inbound, lastAt, hdrs] = await Promise.all([emailInboxToken().catch(() => null), loadInboundEmails(15), lastInboundAt().catch(() => null), headers()])
+  const host = hdrs.get('x-forwarded-host') ?? hdrs.get('host')
+  const base = host && !host.startsWith('localhost') ? `https://${host}` : site
+  const script = token ? inboxAppsScript(`${base}/api/correos/entrada`, token) : null
   const lastSync = (feeds ?? []).reduce<string | null>((m, f) => (f.last_synced_at && (!m || f.last_synced_at > m) ? f.last_synced_at : m), null)
   // Noches de los próximos 90 días que cada canal marca "cerradas" sin ser reservas
   const closedNights = (cabinId: string, channel: string) =>
@@ -73,6 +81,12 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
           <li>Copia nuestro enlace del paso 2 y pégalo en la opción <strong className="text-cream">importar calendario</strong> de Booking/Airbnb.</li>
         </ol>
         <p className="mt-2 text-xs text-muted">Booking y Airbnb leen nuestro calendario cada cierto tiempo (entre 30 minutos y unas horas). Nosotros leemos los suyos antes de cada reserva web, periódicamente, y al instante cuando tocas <strong className="text-cream">Sincronizar</strong>.</p>
+      </div>
+
+      <div id="correos" className="mb-5 scroll-mt-24">
+        <Card title="Reservas al instante desde los correos de Airbnb y Booking">
+          <EmailInbox script={script} missing={inbound.missing} lastAt={lastAt} rows={inbound.rows} />
+        </Card>
       </div>
 
       <div className="flex flex-col gap-4">
@@ -116,6 +130,18 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
                       {feed && ok && <button type="submit" className="fx-link self-start text-xs text-muted underline underline-offset-2">Guardar si cambiaste el enlace</button>}
                     </form>
                     <CopyField label={`2 · Pega este enlace en ${ch.name} (importar calendario)`} value={exportUrl} />
+                    {feed && ch.id !== 'hospitable' && (
+                      <form action={saveListingHintAction} className="flex flex-col gap-2">
+                        <input type="hidden" name="cabin_id" value={c.id} />
+                        <input type="hidden" name="channel" value={ch.id} />
+                        <label className={cls.label}>
+                          3 · Nombre del anuncio en los correos de {ch.name}
+                          <input name="listing_hint" defaultValue={feed.listing_hint ?? ''} placeholder={ch.id === 'airbnb' ? 'Ej: Cabaña con vista al mar en Cáhuil' : 'Ej: Cabaña 1 - Dos dormitorios'} className={cls.input} />
+                          <span className="text-xs font-normal text-muted">Para saber a qué cabaña corresponde cada correo de reserva. Copia el nombre tal como aparece en el correo{ch.id === 'airbnb' ? ' (el número del anuncio se detecta solo)' : ''}. Varios nombres: sepáralos con «;».</span>
+                        </label>
+                        <button type="submit" className="fx-link self-start text-xs text-muted underline underline-offset-2">Guardar nombre</button>
+                      </form>
+                    )}
                     {feed?.last_synced_at && (
                       <p className="text-xs text-muted">
                         Última lectura: {new Date(feed.last_synced_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}

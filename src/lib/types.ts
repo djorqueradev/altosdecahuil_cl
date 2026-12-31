@@ -21,7 +21,7 @@ export type Cabin = {
 export type PublicCabin = Omit<Cabin, 'ical_export_token' | 'active' | 'sort_order'>
 
 export type BookingStatus = 'pending' | 'confirmed' | 'cancelled' | 'expired'
-export type BookingSource = 'direct' | 'manual'
+export type BookingSource = 'direct' | 'manual' | 'airbnb' | 'booking'
 export type Channel = 'booking' | 'airbnb' | 'hospitable'
 
 export type Booking = {
@@ -65,6 +65,10 @@ export type Booking = {
   /** Cómo va a pagar (o pagó) según el panel. null = el huésped elige entre Mercado Pago y PayPal. */
   pay_via?: string | null
   internal_notes: string | null
+  /** Código de Airbnb (HM…) o número de Booking, si la reserva vino de un correo del canal. */
+  channel_code?: string | null
+  channel_cabin_id?: string | null
+  channel_seen_at?: string | null
   send_emails?: boolean
   reminder_sent_at?: string | null
   early_reminder_sent_at?: string | null

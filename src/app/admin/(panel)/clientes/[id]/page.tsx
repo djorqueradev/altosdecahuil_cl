@@ -133,7 +133,7 @@ export default async function ClientPage(props: PageProps<'/admin/clientes/[id]'
                           {formatDateShort(b.check_in)} → {formatDateShort(b.check_out)} · {b.cabins?.name}
                         </span>
                         <span className="block truncate text-[13px] text-muted">
-                          {b.code} · {b.nights} {b.nights === 1 ? 'noche' : 'noches'} · {bookingPartyLabel(b)} · {b.source === 'manual' ? 'Ingresada a mano' : 'Web'}
+                          {b.code} · {b.nights} {b.nights === 1 ? 'noche' : 'noches'} · {bookingPartyLabel(b)} · {b.source === 'manual' ? 'Ingresada a mano' : b.source === 'airbnb' ? 'Airbnb' : b.source === 'booking' ? 'Booking.com' : 'Web'}
                         </span>
                       </span>
                       <span className="shrink-0 text-right">
