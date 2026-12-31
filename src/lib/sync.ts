@@ -181,7 +181,7 @@ export async function expirePendingBookings() {
     .update({ status: 'expired' })
     .eq('status', 'pending')
     .lt('expires_at', new Date().toISOString())
-    .select('*, cabins(name, slug)')
+    .select('*, cabins!bookings_cabin_id_fkey(name, slug)')
   if (error) throw error
   if (data?.length) await sendAbandonedEmails(data).catch((e) => console.error(e))
   return data?.length ?? 0

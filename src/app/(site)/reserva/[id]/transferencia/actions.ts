@@ -20,7 +20,7 @@ const MAX_FILES = 20
 /** La reserva, solo si en este momento puede recibir un comprobante. */
 async function receiptTarget(id: string) {
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return { error: 'No encontramos esta reserva.' }
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', id).maybeSingle()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', id).maybeSingle()
   const b = data as (Booking & { cabins: { name: string; slug: string } | null }) | null
   if (!b) return { error: 'No encontramos esta reserva.' }
   if (!linkPayable(b) || (b.status === 'pending' && b.expires_at && new Date(b.expires_at) <= new Date())) return { error: 'El plazo para pagar esta reserva ya terminó. Escríbenos y la reactivamos.' }

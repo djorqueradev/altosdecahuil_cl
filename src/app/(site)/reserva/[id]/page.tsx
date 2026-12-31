@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: 'Tu reserva', robots: { index: false 
 const UUID_RE = /^[0-9a-f-]{36}$/i
 
 async function load(id: string) {
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', id).maybeSingle()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', id).maybeSingle()
   return data as (Booking & { cabins: { name: string; slug: string } }) | null
 }
 
@@ -113,7 +113,7 @@ export default async function BookingStatusPage(props: PageProps<'/reserva/[id]'
 
   // Las dos cabañas pagadas juntas: mostramos el grupo completo.
   const { data: sibData } = booking.mp_order_id
-    ? await supabaseAdmin().from('bookings').select('code, total, guests, cabins(name)').eq('mp_order_id', booking.mp_order_id).neq('id', booking.id)
+    ? await supabaseAdmin().from('bookings').select('code, total, guests, cabins!bookings_cabin_id_fkey(name)').eq('mp_order_id', booking.mp_order_id).neq('id', booking.id)
     : { data: [] }
   const siblings = (sibData ?? []) as unknown as { code: string; total: number; guests: number; cabins: { name: string } | null }[]
   const group = siblings.length > 0

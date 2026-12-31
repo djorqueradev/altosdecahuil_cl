@@ -239,7 +239,7 @@ export async function setPaymentAction(id: string, amountPaid: number, method: s
   await requireAdmin()
   if (!Number.isFinite(amountPaid) || amountPaid < 0) return fail('Monto inválido')
   const db = supabaseAdmin()
-  const { data } = await db.from('bookings').select('*, cabins(name, slug)').eq('id', id).maybeSingle()
+  const { data } = await db.from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', id).maybeSingle()
   const b = data as (Booking & { cabins: { name: string; slug: string } | null }) | null
   if (!b) return fail('Reserva no encontrada')
   if (b.status !== 'confirmed' && b.status !== 'pending') return fail('La reserva ya no está activa.')
@@ -297,7 +297,7 @@ export async function reviewReceiptAction(paymentId: string, input: { approve: t
 /** Datos al día de una reserva (el detalle queda abierto después de cobrar, editar, etc.). */
 export async function getBookingAction(id: string): Promise<AdminBooking | null> {
   await requireAdmin()
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name)').eq('id', id).maybeSingle()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name)').eq('id', id).maybeSingle()
   return data ? toAdminBooking(data) : null
 }
 

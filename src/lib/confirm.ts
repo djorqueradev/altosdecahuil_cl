@@ -18,7 +18,7 @@ export async function processOrder(orderId: string, preloaded?: MPOrder): Promis
   // ¿Es un pago del link (abono, total o saldo)? Esos se suman en vez de exigir el total.
   const { data: pay } = await db.from('payments').select('*').eq('mp_order_id', order.id).maybeSingle()
   if (pay) return applyLinkOrder(order, pay as Payment)
-  const { data } = await db.from('bookings').select('*, cabins(name)').eq('id', bookingId).maybeSingle()
+  const { data } = await db.from('bookings').select('*, cabins!bookings_cabin_id_fkey(name)').eq('id', bookingId).maybeSingle()
   if (!data) return null
   const b = data as Booking & { cabins: { name: string } | null }
   const cabinName = b.cabins?.name ?? 'Cabaña'
@@ -28,7 +28,7 @@ export async function processOrder(orderId: string, preloaded?: MPOrder): Promis
   // ¿Se pagaron otras reservas en la misma order? (las dos cabañas a la vez)
   const { data: sib } = await db
     .from('bookings')
-    .select('*, cabins(name)')
+    .select('*, cabins!bookings_cabin_id_fkey(name)')
     .eq('mp_order_id', order.id)
     .neq('id', b.id)
   const siblings = (sib ?? []) as (Booking & { cabins: { name: string } | null })[]

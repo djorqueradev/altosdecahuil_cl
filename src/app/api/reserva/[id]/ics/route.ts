@@ -9,7 +9,7 @@ export async function GET(_req: Request, ctx: RouteContext<'/api/reserva/[id]/ic
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response('No encontrado', { status: 404 })
   const { data } = await supabaseAdmin()
     .from('bookings')
-    .select('id, code, check_in, check_out, status, cabins(name)')
+    .select('id, code, check_in, check_out, status, cabins!bookings_cabin_id_fkey(name)')
     .eq('id', id)
     .maybeSingle()
   if (!data || data.status !== 'confirmed') return new Response('No encontrado', { status: 404 })

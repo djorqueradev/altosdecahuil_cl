@@ -235,7 +235,7 @@ export async function finishPayPalPayment(payId: string): Promise<{ status: 'pai
 /** Order pagada de un link de Mercado Pago (abono, total o saldo). */
 export async function applyLinkOrder(order: MPOrder, pay: Payment): Promise<Booking | null> {
   if (!orderIsPaid(order) || pay.status === 'paid') {
-    const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', pay.booking_id).maybeSingle()
+    const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', pay.booking_id).maybeSingle()
     return data as BookingWithCabin | null
   }
   return applyPayment(pay, {
@@ -253,7 +253,7 @@ export async function applyLinkOrder(order: MPOrder, pay: Payment): Promise<Book
 async function applyPayment(pay: Payment, r: { paid: number; method: PayMethod | 'transferencia'; set: Record<string, unknown>; alert: string | null; quiet?: boolean }): Promise<Booking | null> {
   const db = supabaseAdmin()
   const load = async () => {
-    const { data } = await db.from('bookings').select('*, cabins(name, slug)').eq('id', pay.booking_id).maybeSingle()
+    const { data } = await db.from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', pay.booking_id).maybeSingle()
     return data as BookingWithCabin | null
   }
   const paid = r.paid
@@ -451,7 +451,7 @@ async function closeReceiptAlert(bookingId: string) {
 /** Aprueba (con el monto que realmente llegó) o rechaza un comprobante en revisión. */
 export async function reviewReceipt(payId: string, r: { approve: true; amount: number } | { approve: false; reason: string }): Promise<{ ok: true; booking: Booking } | { error: string }> {
   const db = supabaseAdmin()
-  const { data } = await db.from('payments').select('*, bookings(*, cabins(name, slug))').eq('id', payId).maybeSingle()
+  const { data } = await db.from('payments').select('*, bookings(*, cabins!bookings_cabin_id_fkey(name, slug))').eq('id', payId).maybeSingle()
   const row = data as (Payment & { bookings: BookingWithCabin | null }) | null
   if (!row?.bookings || row.status !== 'review') return { error: 'Ese comprobante ya fue revisado.' }
   const { bookings: b, ...pay } = row

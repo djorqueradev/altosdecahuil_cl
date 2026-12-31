@@ -80,7 +80,7 @@ export const stayKey = (b: Pick<Booking, 'check_in' | 'check_out'>) => `${b.chec
 export async function loadClients(today: string): Promise<Client[]> {
   const db = supabaseAdmin()
   const [{ data }, blocks, { data: cabins }] = await Promise.all([
-    db.from('bookings').select('*, cabins(name)').order('created_at', { ascending: true }).limit(5000),
+    db.from('bookings').select('*, cabins!bookings_cabin_id_fkey(name)').order('created_at', { ascending: true }).limit(5000),
     loadBlocks('2000-01-01', '2100-01-01'),
     db.from('cabins').select('id, name'),
   ])

@@ -46,7 +46,7 @@ export async function loadOccupancy(from: string, to: string) {
   const db = supabaseAdmin()
   const nowIso = new Date().toISOString()
   const [bookings, blocks, external, channelGuests, feeds] = await Promise.all([
-    db.from('bookings').select('*, cabins(name)').in('status', ['confirmed', 'pending']).lt('check_in', to).gt('check_out', from).order('check_in'),
+    db.from('bookings').select('*, cabins!bookings_cabin_id_fkey(name)').in('status', ['confirmed', 'pending']).lt('check_in', to).gt('check_out', from).order('check_in'),
     loadBlocks(from, to),
     db.from('external_busy').select('id, cabin_id, channel, summary, start_date, end_date, orig_start, orig_end, is_reservation').lt('start_date', to).gt('end_date', from),
     loadChannelGuests(from, to),

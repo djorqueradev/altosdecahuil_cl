@@ -17,7 +17,7 @@ const back = (id: string, q: string) => redirect(`/reserva/${id}/gestionar?${q}`
 
 async function load(id: string) {
   if (!UUID_RE.test(id)) return null
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', id).maybeSingle()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', id).maybeSingle()
   return data as (Booking & { cabins: { name: string; slug: string } | null }) | null
 }
 

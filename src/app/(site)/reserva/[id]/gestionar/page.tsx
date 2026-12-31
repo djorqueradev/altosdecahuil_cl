@@ -31,7 +31,7 @@ export default async function ManageBookingPage(props: PageProps<'/reserva/[id]/
   const { id } = await props.params
   const sp = await props.searchParams
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', id).maybeSingle()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', id).maybeSingle()
   const b = data as (Booking & { cabins: { name: string; slug: string } }) | null
   if (!b) notFound()
 

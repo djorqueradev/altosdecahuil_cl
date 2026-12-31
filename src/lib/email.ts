@@ -134,7 +134,7 @@ function stayText(b: { check_in: string; check_out: string; nights?: number }) {
 
 /** Reenvía (o envía por primera vez) la confirmación de una reserva desde el panel. */
 export async function resendConfirmation(bookingId: string): Promise<SendResult> {
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', bookingId).maybeSingle()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', bookingId).maybeSingle()
   const b = data as BookingWithCabin | null
   if (!b) return { ok: false, error: 'Reserva no encontrada.' }
   if (b.status !== 'confirmed') return { ok: false, error: 'Solo se puede enviar la confirmación de reservas confirmadas.' }
@@ -143,7 +143,7 @@ export async function resendConfirmation(bookingId: string): Promise<SendResult>
 }
 
 export async function sendBookingCancelled(bookingId: string, refund?: CancelRefund): Promise<SendResult | null> {
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', bookingId).maybeSingle()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', bookingId).maybeSingle()
   const b = data as BookingWithCabin | null
   if (!b || !wantsGuestEmails(b)) return null
   return sendEmail(b.guest_email, guestCancelled(ctxFor(b, await getSettings()), refund), { idempotencyKey: `cancelled/${b.id}`, tag: 'cancelada' })
@@ -151,7 +151,7 @@ export async function sendBookingCancelled(bookingId: string, refund?: CancelRef
 
 /** Correo con el link de pago (abono o total, o el saldo). Se manda desde el panel. */
 export async function sendPaymentLink(bookingId: string): Promise<SendResult> {
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug)').eq('id', bookingId).maybeSingle()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug)').eq('id', bookingId).maybeSingle()
   const b = data as BookingWithCabin | null
   if (!b) return { ok: false, error: 'Reserva no encontrada.' }
   if (!isEmail(b.guest_email)) return { ok: false, error: 'La reserva no tiene un correo válido.' }
@@ -266,7 +266,7 @@ export async function runScheduledEmails() {
   if (s.email_early_reminders && s.early_reminder_days > s.reminder_days) {
     const { data } = await db
       .from('bookings')
-      .select('*, cabins(name, slug)')
+      .select('*, cabins!bookings_cabin_id_fkey(name, slug)')
       .eq('status', 'confirmed')
       .eq('send_emails', true)
       .is('early_reminder_sent_at', null)
@@ -289,7 +289,7 @@ export async function runScheduledEmails() {
     const dayAgo = new Date(Date.now() - 86_400_000).toISOString()
     const { data } = await db
       .from('bookings')
-      .select('*, cabins(name, slug)')
+      .select('*, cabins!bookings_cabin_id_fkey(name, slug)')
       .eq('status', 'confirmed')
       .eq('send_emails', true)
       .is('reminder_sent_at', null)
@@ -311,7 +311,7 @@ export async function runScheduledEmails() {
   if (s.email_balance) {
     const { data } = await db
       .from('bookings')
-      .select('*, cabins(name, slug)')
+      .select('*, cabins!bookings_cabin_id_fkey(name, slug)')
       .eq('status', 'confirmed')
       .eq('send_emails', true)
       .is('balance_sent_at', null)
@@ -339,7 +339,7 @@ export async function runScheduledEmails() {
   if (s.email_thanks) {
     const { data } = await db
       .from('bookings')
-      .select('*, cabins(name, slug)')
+      .select('*, cabins!bookings_cabin_id_fkey(name, slug)')
       .eq('status', 'confirmed')
       .eq('send_emails', true)
       .is('thanks_sent_at', null)

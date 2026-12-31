@@ -28,7 +28,7 @@ export default async function ReservationsPage(props: PageProps<'/admin/reservas
   const today = todayInChile()
   const cabins = await getAllCabinsAdmin()
 
-  let q = supabaseAdmin().from('bookings').select('*, cabins(name)').limit(500)
+  let q = supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name)').limit(500)
   if (cabana) {
     const c = cabins.find((x) => x.slug === cabana)
     if (c) q = q.eq('cabin_id', c.id)

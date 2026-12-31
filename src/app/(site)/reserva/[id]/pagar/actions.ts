@@ -11,7 +11,7 @@ type B = Booking & { cabins: { name: string; slug: string; capacity: number } }
 
 async function load(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null
-  const { data } = await supabaseAdmin().from('bookings').select('*, cabins(name, slug, capacity)').eq('id', id).maybeSingle()
+  const { data } = await supabaseAdmin().from('bookings').select('*, cabins!bookings_cabin_id_fkey(name, slug, capacity)').eq('id', id).maybeSingle()
   return data as B | null
 }
 

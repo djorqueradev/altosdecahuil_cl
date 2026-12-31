@@ -49,7 +49,7 @@ export default async function TodayPage() {
     db.from('channel_feeds').select('channel, last_synced_at, last_status'),
     db.from('bookings').select('id', { count: 'exact', head: true }).not('admin_alert', 'is', null),
     db.from('bookings').select('total, amount_paid, nights, source').eq('status', 'confirmed').in('source', ['direct', 'manual']).gte('check_in', month).lt('check_in', monthEnd),
-    db.from('bookings').select('*, cabins(name)').eq('status', 'confirmed').gte('check_out', today).order('check_in').limit(200),
+    db.from('bookings').select('*, cabins!bookings_cabin_id_fkey(name)').eq('status', 'confirmed').gte('check_out', today).order('check_in').limit(200),
   ])
   const cabins = cabinsRes.data ?? []
   const cabinName = Object.fromEntries(cabins.map((c) => [c.id, c.name]))

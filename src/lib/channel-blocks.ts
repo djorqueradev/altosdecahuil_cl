@@ -35,7 +35,7 @@ export async function pendingChannelBlocks(): Promise<PendingBlock[]> {
     db.from('channel_feeds').select('cabin_id, channel, ical_url').in('channel', ['airbnb', 'booking']),
     db
       .from('bookings')
-      .select('*, cabins(name)')
+      .select('*, cabins!bookings_cabin_id_fkey(name)')
       .eq('status', 'confirmed')
       .in('source', ['direct', 'manual', 'airbnb', 'booking'])
       .gt('check_out', todayInChile())
