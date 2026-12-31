@@ -5,7 +5,7 @@ import { addDays, diffDays, formatDate, todayInChile } from '@/lib/dates'
 import { env } from '@/lib/env'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { reopenCloseAction, saveFeedAction, saveListingHintAction } from '../../actions'
-import { emailInboxToken, lastInboundAt, loadInboundEmails } from '@/lib/channel-inbox'
+import { emailInboxToken, inboxSince, lastInboundAt, loadInboundEmails } from '@/lib/channel-inbox'
 import { inboxAppsScript } from '@/lib/inbox-script'
 import { EmailInbox } from '../../_components/email-inbox'
 import { headers } from 'next/headers'
@@ -48,6 +48,7 @@ export default async function ChannelsPage(props: PageProps<'/admin/canales'>) {
     db.from('open_dates').select('id, cabin_id, start_date, end_date, created_at').gte('end_date', today).order('start_date'),
   ])
   const site = env.siteUrl()
+  await inboxSince().catch(() => null) // fija desde cuándo se leen correos (y deja los anteriores como ignorados)
   const [token, inbound, lastAt, hdrs] = await Promise.all([emailInboxToken().catch(() => null), loadInboundEmails(15), lastInboundAt().catch(() => null), headers()])
   const host = hdrs.get('x-forwarded-host') ?? hdrs.get('host')
   const base = host && !host.startsWith('localhost') ? `https://${host}` : site
