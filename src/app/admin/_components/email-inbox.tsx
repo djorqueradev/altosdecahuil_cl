@@ -149,6 +149,7 @@ export function EmailInbox({ script, missing, lastAt, rows }: Props) {
                     </span>
                     <Badge tone={s.tone}>{s.label}</Badge>
                   </div>
+                  {r.status === 'ignorado' && r.error && <p className="text-xs text-muted">{r.error}</p>}
                   {r.body && (
                     <details>
                       <summary className="cursor-pointer text-xs text-muted hover:text-cream">Ver texto del correo</summary>

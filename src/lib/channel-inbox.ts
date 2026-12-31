@@ -56,7 +56,8 @@ export async function inboxSince(): Promise<string> {
   const db = supabaseAdmin()
   const { data } = await db.from('app_secrets').select('value').eq('key', SINCE_KEY).maybeSingle()
   if (data?.value) return data.value
-  const now = new Date().toISOString()
+  // Se activó el 31 dic 2026 a las 18:35 (Chile): lo anterior ya estaba en la web por el calendario
+  const now = '2026-12-31T21:35:00.000Z'
   await db.from('app_secrets').insert({ key: SINCE_KEY, value: now })
   // Lo que llegó antes de activarlo queda como ignorado, y se limpian sus avisos en Errores
   const { data: old } = await db.from('inbound_emails').update({ status: 'ignorado', error: 'Anterior a la activación: no se lee para no duplicar reservas' }).neq('status', 'procesado').select('message_id')
@@ -313,7 +314,7 @@ export async function loadInboundEmails(limit = 20): Promise<{ rows: InboundRow[
   const { data, error } = await supabaseAdmin()
     .from('inbound_emails')
     .select('id, message_id, received_at, subject, channel, kind, status, error, booking_id, parsed, created_at, body')
-    .neq('status', 'ignorado')
+    .or('status.neq.ignorado,kind.neq.otro')
     .order('created_at', { ascending: false })
     .limit(limit)
   return error ? { rows: [], missing: true } : { rows: (data ?? []) as InboundRow[], missing: false }
